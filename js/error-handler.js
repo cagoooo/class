@@ -212,6 +212,20 @@ const ErrorHandler = (function () {
             && /firebase-auth(?:-compat)?\.js/i.test(text);
     }
 
+    // Firebase Auth 套件在開頁或背景自動檢查登入狀態／換發憑證時，若手機剛好斷網、
+    // 切換網路或從 LINE 跳轉 Safari 中斷連線，會丟出 auth/network-request-failed
+    // 的未處理 Promise 拒絕（2026-11-29 21:18 iPhone Safari，firebase-auth-compat.js:1:5177）。
+    // 老師手動按登入按鈕的網路失敗已由 firebase-config.js 接住並顯示畫面提示；
+    // 這裡只在確認來自 Auth SDK 背景且未經過本站程式時排除，不送誤報警報。
+    function isAuthBackgroundNetworkError(error, context = '') {
+        const isNetworkAuthErr = error?.code === 'auth/network-request-failed'
+            || /auth\/network-request-failed/i.test(String(error?.message || ''));
+        if (!isNetworkAuthErr) return false;
+        const trace = `${context} ${error?.stack || ''}`;
+        return /firebase-auth(?:-compat)?\.js/i.test(trace)
+            && !/cagoooo\.github\.io\/class\//i.test(trace);
+    }
+
     // 手機把網頁放到背景、記憶體不夠或要省電時，瀏覽器會把網頁裡的小資料庫（IndexedDB）
     // 連線關掉。Firebase 登入套件下一次定時去讀登入狀態時就會丟出
     // 「The database connection is closing」，之後會自己重新連線，登入狀態不受影響。
@@ -363,6 +377,13 @@ const ErrorHandler = (function () {
                 event.preventDefault();
                 if (config.logToConsole) {
                     console.warn('[ErrorHandler] 忽略 Google 登入彈窗慢一步回傳的 SDK 內部斷言');
+                }
+                return;
+            }
+            if (isAuthBackgroundNetworkError(reason, context)) {
+                event.preventDefault();
+                if (config.logToConsole) {
+                    console.warn('[ErrorHandler] 忽略 Firebase Auth 背景連線因網路中斷產生的失敗（不影響網站使用）');
                 }
                 return;
             }

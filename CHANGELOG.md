@@ -1,3 +1,8 @@
+## 2026-11-29 Firebase 登入背景網路中斷不再誤報成系統錯誤 v3.75.1
+
+- **錯誤通知**：手機從 LINE 跳進 Safari 開頁或背景自動檢查登入狀態時，若當下網路短暫中斷，Firebase Auth 套件（`firebase-auth-compat.js`）會在背景丟出 `auth/network-request-failed` 的未處理 Promise 拒絕，觸發 Chat 錯誤通知（11/29 21:18，iPhone Safari）。老師手動按登入按鈕時的斷網已由畫面提示處理；這次排除「僅來自 Auth 套件背景、未經過本站程式」的 `auth/network-request-failed`，經過本站程式的仍照常通報。
+- `scripts/test-error-handler.cjs` 新增對應測試。
+
 ## 2026-11-27 計時器網址可以直接帶分鐘數 v3.75.0
 
 - **計時器**：網址寫 `#timer=15` 就會打開計時器並預先設好 15 分鐘（1～59 分鐘），讓研習簡報的「開班級小管家倒數」按鈕一點就到位，老師只要按「⤢ 全螢幕計時」→「▶️ 開始」。只設定時間、**不會自動開始**；YouTube 背景音樂照舊用這台電腦記住的設定。

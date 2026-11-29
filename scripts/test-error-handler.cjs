@@ -172,6 +172,33 @@ assert.equal(context.ErrorHandler.getHistory().length, 1, '堆疊裡有本站程
 context.ErrorHandler.clearHistory();
 console.log('PASS 瀏覽器擴充功能自己的 Promise 拒絕不產生 webhook 錯誤，經過本站程式的照常通報');
 
+// 2026-11-29 21:18 iPhone Safari：Firebase Auth 套件背景連線因手機斷網丟出 auth/network-request-failed
+let authNetPrevented = false;
+const authNetErr = makeErr(
+    'Firebase: A network AuthError (such as timeout, interrupted connection or unreachable host) has occurred. (auth/network-request-failed).',
+    'create@https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js:1:5177'
+);
+authNetErr.code = 'auth/network-request-failed';
+listeners.get('unhandledrejection')({
+    reason: authNetErr,
+    preventDefault() { authNetPrevented = true; }
+});
+assert.equal(authNetPrevented, true, 'Firebase Auth 背景網路中斷拒絕應被辨識');
+assert.equal(context.ErrorHandler.getHistory().length, 0, 'Firebase Auth 背景網路中斷不得送出錯誤 webhook');
+const ownAuthNetErr = makeErr(
+    'Firebase: A network AuthError has occurred. (auth/network-request-failed).',
+    [
+        'Error: Firebase: A network AuthError has occurred. (auth/network-request-failed).',
+        '    at create (https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js:1:5177)',
+        '    at login (https://cagoooo.github.io/class/js/firebase-config.js:163:1)'
+    ].join('\n')
+);
+ownAuthNetErr.code = 'auth/network-request-failed';
+listeners.get('unhandledrejection')({ reason: ownAuthNetErr, preventDefault() {} });
+assert.equal(context.ErrorHandler.getHistory().length, 1, '經過本站程式的 auth/network-request-failed 仍應照常通報');
+context.ErrorHandler.clearHistory();
+console.log('PASS Firebase Auth 背景網路中斷不產生 webhook 錯誤，經過本站程式的照常通報');
+
 context.ErrorHandler.handle(new Error('真正的資料寫入失敗'), 'STORAGE', 'students/save');
 assert.equal(context.ErrorHandler.getHistory().length, 1, '真正錯誤仍應保留紀錄');
 console.log('PASS 真正資料錯誤仍保留紀錄');
