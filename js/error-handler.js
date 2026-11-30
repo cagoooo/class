@@ -226,6 +226,18 @@ const ErrorHandler = (function () {
             && !/cagoooo\.github\.io\/class\//i.test(trace);
     }
 
+    // App Check 背後的 Google reCAPTCHA 腳本在網路偏慢或電腦休眠喚醒時，
+    // 背景換發防偽票證可能逾時並丟出「reCAPTCHA Timeout (b)」等未處理 Promise 拒絕
+    // （2026-11-30 07:24 Windows Chrome，gstatic.com/recaptcha/.../recaptcha__zh_tw.js）。
+    // App Check 失敗後會自動重試，不影響班級小管家功能；只在確認來自 reCAPTCHA 腳本且
+    // 未經過本站程式時排除，不送誤報警報。
+    function isRecaptchaTimeoutError(error, context = '') {
+        if (!/reCAPTCHA\s+Timeout/i.test(String(error?.message || ''))) return false;
+        const trace = `${context} ${error?.stack || ''}`;
+        return /gstatic\.com\/recaptcha\//i.test(trace)
+            && !/cagoooo\.github\.io\/class\//i.test(trace);
+    }
+
     // 手機把網頁放到背景、記憶體不夠或要省電時，瀏覽器會把網頁裡的小資料庫（IndexedDB）
     // 連線關掉。Firebase 登入套件下一次定時去讀登入狀態時就會丟出
     // 「The database connection is closing」，之後會自己重新連線，登入狀態不受影響。
@@ -384,6 +396,13 @@ const ErrorHandler = (function () {
                 event.preventDefault();
                 if (config.logToConsole) {
                     console.warn('[ErrorHandler] 忽略 Firebase Auth 背景連線因網路中斷產生的失敗（不影響網站使用）');
+                }
+                return;
+            }
+            if (isRecaptchaTimeoutError(reason, context)) {
+                event.preventDefault();
+                if (config.logToConsole) {
+                    console.warn('[ErrorHandler] 忽略 reCAPTCHA 背景驗證逾時（不影響網站使用）');
                 }
                 return;
             }

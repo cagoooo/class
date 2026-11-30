@@ -199,6 +199,35 @@ assert.equal(context.ErrorHandler.getHistory().length, 1, '經過本站程式的
 context.ErrorHandler.clearHistory();
 console.log('PASS Firebase Auth 背景網路中斷不產生 webhook 錯誤，經過本站程式的照常通報');
 
+// 2026-11-30 07:24 Windows Chrome：App Check 背後的 reCAPTCHA 腳本背景換票逾時
+let recaptchaPrevented = false;
+listeners.get('unhandledrejection')({
+    reason: makeErr(
+        'reCAPTCHA Timeout (b)',
+        [
+            'Error: reCAPTCHA Timeout (b)',
+            '    at https://www.gstatic.com/recaptcha/releases/DqDoLJqJmjhqrovRwNZ2MCHA/recaptcha__zh_tw.js:1499:176'
+        ].join('\n')
+    ),
+    preventDefault() { recaptchaPrevented = true; }
+});
+assert.equal(recaptchaPrevented, true, 'reCAPTCHA 背景逾時拒絕應被辨識');
+assert.equal(context.ErrorHandler.getHistory().length, 0, 'reCAPTCHA 背景逾時不得送出錯誤 webhook');
+listeners.get('unhandledrejection')({
+    reason: makeErr(
+        'reCAPTCHA Timeout (b)',
+        [
+            'Error: reCAPTCHA Timeout (b)',
+            '    at https://www.gstatic.com/recaptcha/releases/abc/recaptcha__zh_tw.js:1499:176',
+            '    at init (https://cagoooo.github.io/class/js/firebase-config.js:28:1)'
+        ].join('\n')
+    ),
+    preventDefault() {}
+});
+assert.equal(context.ErrorHandler.getHistory().length, 1, '經過本站程式的 reCAPTCHA Timeout 仍應照常通報');
+context.ErrorHandler.clearHistory();
+console.log('PASS reCAPTCHA 背景逾時不產生 webhook 錯誤，經過本站程式的照常通報');
+
 context.ErrorHandler.handle(new Error('真正的資料寫入失敗'), 'STORAGE', 'students/save');
 assert.equal(context.ErrorHandler.getHistory().length, 1, '真正錯誤仍應保留紀錄');
 console.log('PASS 真正資料錯誤仍保留紀錄');

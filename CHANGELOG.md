@@ -1,3 +1,8 @@
+## 2026-11-30 reCAPTCHA 背景驗證逾時不再誤報成系統錯誤 v3.75.2
+
+- **錯誤通知**：App Check 背後的 Google reCAPTCHA 腳本（`gstatic.com/recaptcha/`）在網路偏慢或電腦休眠喚醒時，背景換發防偽票證可能逾時並丟出 `reCAPTCHA Timeout (b)` 的未處理 Promise 拒絕，觸發 Chat 錯誤通知（11/30 07:24，Windows Chrome）。驗票逾時之後會自動重試、不影響網站使用；這次排除「僅來自 reCAPTCHA 腳本、未經過本站程式」的 `reCAPTCHA Timeout`，經過本站程式的仍照常通報。
+- `scripts/test-error-handler.cjs` 新增對應測試。
+
 ## 2026-11-29 Firebase 登入背景網路中斷不再誤報成系統錯誤 v3.75.1
 
 - **錯誤通知**：手機從 LINE 跳進 Safari 開頁或背景自動檢查登入狀態時，若當下網路短暫中斷，Firebase Auth 套件（`firebase-auth-compat.js`）會在背景丟出 `auth/network-request-failed` 的未處理 Promise 拒絕，觸發 Chat 錯誤通知（11/29 21:18，iPhone Safari）。老師手動按登入按鈕時的斷網已由畫面提示處理；這次排除「僅來自 Auth 套件背景、未經過本站程式」的 `auth/network-request-failed`，經過本站程式的仍照常通報。
