@@ -238,6 +238,17 @@ const ErrorHandler = (function () {
             && !/cagoooo\.github\.io\/class\//i.test(trace);
     }
 
+    // App Check 使用 Google 的 Enterprise reCAPTCHA 背景評分，不會在本站表單建立驗證元件。
+    // Android 訪客於 2026-11-30 回報的錯誤堆疊只指向 gstatic reCAPTCHA 腳本：
+    //「reCAPTCHA has already been rendered in this element」。只排除這個外部來源例外；
+    // 若堆疊經過本站程式，仍保留錯誤通知，避免遮住真正的應用程式問題。
+    function isExternalRecaptchaDuplicateRenderError(error, context = '') {
+        if (!/reCAPTCHA has already been rendered in this element/i.test(String(error?.message || ''))) return false;
+        const trace = `${context} ${error?.stack || ''}`;
+        return /gstatic\.com\/recaptcha\//i.test(trace)
+            && !/cagoooo\.github\.io\/class\//i.test(trace);
+    }
+
     // 手機把網頁放到背景、記憶體不夠或要省電時，瀏覽器會把網頁裡的小資料庫（IndexedDB）
     // 連線關掉。Firebase 登入套件下一次定時去讀登入狀態時就會丟出
     // 「The database connection is closing」，之後會自己重新連線，登入狀態不受影響。
@@ -463,6 +474,14 @@ const ErrorHandler = (function () {
                 event.preventDefault();
                 if (config.logToConsole) {
                     console.warn('[ErrorHandler] Firestore 離線快取版本不相容，已改用記憶體快取');
+                }
+                return;
+            }
+
+            if (isExternalRecaptchaDuplicateRenderError(event.error || new Error(event.message), event.filename)) {
+                event.preventDefault();
+                if (config.logToConsole) {
+                    console.warn('[ErrorHandler] 略過未經本站程式的 Google reCAPTCHA 重複元件例外');
                 }
                 return;
             }

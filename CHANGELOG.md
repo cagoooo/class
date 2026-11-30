@@ -1,3 +1,8 @@
+## 2026-11-30 Google reCAPTCHA 元件例外不再誤報 v3.75.3
+
+- **錯誤通知**：Android 使用者回報 `reCAPTCHA has already been rendered in this element`，堆疊只指向 Google reCAPTCHA 腳本。現在只有錯誤訊息吻合、來源是 `gstatic.com/recaptcha/` 且堆疊沒有本站程式時，才略過全域錯誤通知；經過本站程式的錯誤仍照常通報。
+- 不修改登入流程、App Check 設定或共用 Firebase 資源。
+
 ## 2026-11-30 reCAPTCHA 背景驗證逾時不再誤報成系統錯誤 v3.75.2
 
 - **錯誤通知**：App Check 背後的 Google reCAPTCHA 腳本（`gstatic.com/recaptcha/`）在網路偏慢或電腦休眠喚醒時，背景換發防偽票證可能逾時並丟出 `reCAPTCHA Timeout (b)` 的未處理 Promise 拒絕，觸發 Chat 錯誤通知（11/30 07:24，Windows Chrome）。驗票逾時之後會自動重試、不影響網站使用；這次排除「僅來自 reCAPTCHA 腳本、未經過本站程式」的 `reCAPTCHA Timeout`，經過本站程式的仍照常通報。
