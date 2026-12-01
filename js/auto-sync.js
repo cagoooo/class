@@ -146,7 +146,7 @@
                 if (window.CloudSafety?.status() === 'synced') showSilentToast('☁️ 已自動同步');
             }
             if (ok) { state.retryDelay = 5000; state.retryCount = 0; clearTimeout(state.retryTimer); }
-            else if (navigator.onLine && window.CloudSafety?.status() !== 'conflict' && state.retryCount < 6) {
+            else if (navigator.onLine && window.CloudSafety?.status() !== 'conflict' && !window.CloudSafety?.isClientBroken?.() && state.retryCount < 6) {
                 // 權限不足、額度用完這類「再試也一樣」的失敗，以前會每分鐘一直重試、一直讀雲端
                 state.retryCount++;
                 clearTimeout(state.retryTimer);

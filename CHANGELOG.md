@@ -1,3 +1,13 @@
+## 2026-12-01 停用 Firestore 多分頁本機快取並改用單次集合讀取分段 v3.75.4
+
+- **雲端同步穩定性**：針對今日（12/1 15:29、15:55）Windows Chrome 連續回報「雲端備份分段不完整，未還原」與「FIRESTORE (9.22.0) INTERNAL ASSERTION FAILED: Unexpected state」，唯讀核對雲端資料庫確認該班 21 個分段與校驗碼完全無缺。根因是 `js/firebase-config.js` 仍啟用 Firestore 9.22.0 多分頁 IndexedDB 離線持久化（`enablePersistence({ synchronizeTabs: true })`），且 `CloudSafety.read` 以 21 個並發單文件查詢讀取同一個 `parts` 集合群組；在多分頁或休眠喚醒狀態下，Firestore 9.22.0 的 `parts` 集合群組快取指標會漏掉同時間回傳的分段而假回 `exists: false`，並觸發內部佇列斷言使該分頁連線永久失效。
+- **根治作法**：
+  - `js/firebase-config.js` 停用 Firestore IndexedDB 離線持久化，改用預設記憶體快取（班級小管家的離線資料早已存在 `localStorage` 與專屬還原／抽屜資料庫，且沒有 `onSnapshot` 即時監聽），讓已受污染的舊 IndexedDB 不再影響同步。
+  - `js/cloud-safety.js` 與 `js/semester-archive.js` 改用 1 次 `parts` 集合查詢（`{ source: 'server' }`）一次讀回全部分段並逐一核對編號、文件 ID 與型別，取代 N 個並發單文件查詢（讀次數與計費相同，避免多目標競態）。
+  - `js/cloud-safety.js` 與 `js/auto-sync.js` 辨識 Firestore SDK 內部狀態斷言：改為顯示連線異常並提醒重新整理（本機資料完好）、停止無效自動重試，不再誤報成寵物系統操作失敗。
+- `critical-update.json` 最低版本調至 `3.75.4`，讓停在舊版的瀏覽器在安全時機自動更新脫離壞掉的 IndexedDB 快取。
+- 新增 `scripts/test-firestore-sync-v3754.cjs`（6 項），全專案 53 支測試全部通過；不修改共用 Firestore 規則或雲端函式。
+
 ## 2026-11-30 Google reCAPTCHA 元件例外不再誤報 v3.75.3
 
 - **錯誤通知**：Android 使用者回報 `reCAPTCHA has already been rendered in this element`，堆疊只指向 Google reCAPTCHA 腳本。現在只有錯誤訊息吻合、來源是 `gstatic.com/recaptcha/` 且堆疊沒有本站程式時，才略過全域錯誤通知；經過本站程式的錯誤仍照常通報。

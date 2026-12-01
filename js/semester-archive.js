@@ -102,9 +102,21 @@ const SemesterArchive = (() => {
         if (!head.exists) throw new Error('找不到這份封存');
         const h = head.data();
         if (h.schema !== 1 || !Number.isSafeInteger(h.count) || h.count < 1 || h.count > 200) throw new Error('封存格式無法讀取');
-        const parts = await Promise.all(Array.from({ length: h.count }, (_, i) => ref.collection('parts').doc(String(i)).get({ source: 'server' })));
-        if (parts.some((p, i) => !p.exists || p.data().index !== i || typeof p.data().text !== 'string')) throw new Error('封存分段不完整');
-        const json = parts.map(p => p.data().text).join('');
+        // v3.75.4：改用 1 次集合查詢抓回全部封存分段，不再開 h.count 個並發單文件監聽目標
+        const partsSnap = await ref.collection('parts').get({ source: 'server' });
+        const ordered = new Array(h.count);
+        let validCount = 0;
+        for (const d of partsSnap.docs) {
+            const data = d.data();
+            if (!data || !Number.isSafeInteger(data.index) || data.index < 0 || data.index >= h.count
+                || d.id !== String(data.index) || typeof data.text !== 'string' || ordered[data.index] !== undefined) {
+                throw new Error('封存分段不完整');
+            }
+            ordered[data.index] = data.text;
+            validCount++;
+        }
+        if (validCount !== h.count) throw new Error('封存分段不完整');
+        const json = ordered.join('');
         if (BackupIntegrity.checksum(json) !== h.checksum) throw new Error('封存完整性檢查失敗');
         const payload = JSON.parse(json);
         return { head: h, values: payload.values || {} };

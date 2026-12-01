@@ -195,9 +195,22 @@
             sameAccount(c);
             return { values: JSON.parse(hit), token: head.token, uid: c.uid, classId: c.id, at: head.at, empty: false };
         }
-        const parts = await Promise.all(Array.from({ length: head.count }, (_, i) => root(c).collection('syncSnapshots').doc(head.token).collection('parts').doc(String(i)).get({ source: 'server' })));
-        if (parts.some((p, i) => !p.exists || p.data().index !== i || typeof p.data().text !== 'string')) throw Error('雲端備份分段不完整，未還原');
-        const json = parts.map(p => p.data().text).join('');
+        // v3.75.4：改用 1 次集合查詢抓回全部分段，不再開 head.count（例如 21）個並發單文件監聽目標。
+        // 既有 snapshotValues() 早就用同寫法，計費相同但不再放大 SDK 多目標競態；仍逐一核對編號、文件 ID 與型別。
+        const partsSnap = await root(c).collection('syncSnapshots').doc(head.token).collection('parts').get({ source: 'server' });
+        const ordered = new Array(head.count);
+        let validCount = 0;
+        for (const d of partsSnap.docs) {
+            const data = d.data();
+            if (!data || !Number.isSafeInteger(data.index) || data.index < 0 || data.index >= head.count
+                || d.id !== String(data.index) || typeof data.text !== 'string' || ordered[data.index] !== undefined) {
+                throw Error('雲端備份分段不完整，未還原');
+            }
+            ordered[data.index] = data.text;
+            validCount++;
+        }
+        if (validCount !== head.count) throw Error('雲端備份分段不完整，未還原');
+        const json = ordered.join('');
         if (BackupIntegrity.checksum(json) !== head.checksum) throw Error('雲端備份完整性檢查失敗，未還原');
         const payload = JSON.parse(json); ensure(payload.values);
         if (payload.classId !== c.id) throw Error('雲端班級不符，未還原');
@@ -670,6 +683,12 @@
         if (error?.code !== 'unavailable') return false;
         return navigator.onLine === false || FIRESTORE_OFFLINE.some(re => re.test(String(error?.message || '')));
     }
+    let clientBroken = false;
+    function isFirestoreAssertion(error) {
+        return !!(window.FirebaseConfig?.isFirestoreAssertion?.(error)
+            || /FIRESTORE\s*\(\d+\.\d+\.\d+\)\s*INTERNAL ASSERTION FAILED:\s*Unexpected state/i.test(String(error?.message || '')));
+    }
+    function isClientBroken() { return clientBroken; }
     function report(error, id, silent) {
         // 同源分頁已在同步時，這次只是被鎖略過，不是需要老師處理的錯誤。
         if (error?.code === 'sync-busy' || error?.code === 'sync-merge-deferred') return;
@@ -696,8 +715,17 @@
         // 頁面從瀏覽器暫存恢復後 Firestore 已自行關閉：資料都還在本機，
         // 重新整理頁面就能恢復同步，不是寵物程式故障，不推播。
         if (window.FirebaseConfig?.isClientTerminated?.(error)) {
+            clientBroken = true;
             window.SyncStatusIndicator?.setState('disconnected');
             if (!silent) window.NotificationSystem?.warning?.('雲端連線已暫停，資料已存在這台裝置；重新整理頁面後會繼續同步');
+            return;
+        }
+        // Firestore SDK 內部狀態斷言：該分頁的 Firestore 佇列已無法繼續，但本機資料完好；
+        // 標記連線失效讓自動同步停手，提醒老師重新整理，不誤報成寵物系統操作失敗。
+        if (isFirestoreAssertion(error)) {
+            clientBroken = true;
+            window.SyncStatusIndicator?.setState('disconnected');
+            if (!silent) window.NotificationSystem?.warning?.('雲端連線狀態異常，資料已存在這台裝置；重新整理頁面後會繼續同步');
             return;
         }
         // 可恢復的前置條件不代表寵物操作失敗；保留所有待同步資料。
@@ -769,7 +797,7 @@
             download(copy, '班級成果_還原前副本.json');
         } catch (e) { window.NotificationSystem?.error(e.message); }
     }
-    window.CloudSafety = { isOfflineWait, downloadRecovery, capture, dataFor, fingerprint, read, publish, restore, fastForward, checkpoint, status, showConflict, report, current, download, hasBaseline, hasLocalChangeMarker, markLocalChange, needsUpload, conflictIds, isMergeWaiting };
+    window.CloudSafety = { isOfflineWait, isClientBroken, downloadRecovery, capture, dataFor, fingerprint, read, publish, restore, fastForward, checkpoint, status, showConflict, report, current, download, hasBaseline, hasLocalChangeMarker, markLocalChange, needsUpload, conflictIds, isMergeWaiting };
     // A separate IndexedDB keeps the rollback copy out of localStorage's small quota.
     window.LocalRecovery = {
         async access(mode, key, value) {

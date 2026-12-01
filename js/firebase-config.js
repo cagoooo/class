@@ -67,27 +67,14 @@ async function initializeFirebase() {
             if (user && !user.isAnonymous) window.AccountVault?.claim?.(user.uid);
         });
 
-        // 啟用多分頁離線持久化：同一位老師開啟多個分頁時由 Firestore
-        // 協調快取，避免舊版單分頁 persistence 互相搶鎖而拋出內部斷言。
-        try {
-            await firebaseDb.enablePersistence({ synchronizeTabs: true });
-            console.log('Firestore 多分頁離線持久化已啟用');
-        } catch (err) {
-            if (err.code === 'failed-precondition') {
-                console.warn('Firestore 多分頁離線持久化無法啟用，改用記憶體快取');
-            } else if (err.code === 'unimplemented') {
-                console.warn('當前瀏覽器不支援 Firestore 離線持久化，改用記憶體快取');
-            } else if (/internal assertion failed|unexpected state|A newer version of the Firestore SDK was previously used|persisted data is not compatible/i.test(err?.message || '')) {
-                // Firebase 9 compat 在舊版／損壞 IndexedDB 快取上可能拋出
-                // INTERNAL ASSERTION FAILED。雲端同步仍可使用，讓 Firestore
-                // 自動改用記憶體快取即可，不應中斷班級小管家或觸發錯誤 webhook。
-                console.warn('Firestore 離線快取狀態不相容，改用記憶體快取');
-            } else {
-                console.warn('Firestore 離線持久化未啟用，改用記憶體快取:', err?.message || err);
-            }
-        }
+        // v3.75.4：改用 Firestore 預設記憶體快取，不再啟用 IndexedDB 多分頁離線持久化（enablePersistence）。
+        // 班級小管家的離線資料全部存在 localStorage 與專屬還原／抽屜資料庫，且沒有任何即時監聽（onSnapshot），
+        // 同步讀取一律走 { source: 'server' }，不需要 Firestore 自己的 IndexedDB 快取。
+        // Firestore 9.22.0 開啟 synchronizeTabs: true 後，多分頁或休眠喚醒時容易觸發快取指標漏段
+        // （伺服器 21 段明明完整卻回傳 exists: false）與 AsyncQueue 內部斷言（INTERNAL ASSERTION FAILED），
+        // 也會在 pagehide 自行關閉連線或於 iPhone App 內建瀏覽器打不開 IndexedDB。改用記憶體快取可根治這整類問題。
 
-        console.log('✅ Firebase 初始化成功');
+        console.log('✅ Firebase 初始化成功（Firestore 使用記憶體快取）');
         return true;
     } catch (error) {
         console.error('Firebase 初始化失敗:', error);
@@ -267,6 +254,12 @@ function isClientTerminated(error) {
     return /The client has already been terminated/i.test(String(error?.message || ''));
 }
 
+// Firestore SDK 內部狀態斷言（例如舊版分頁仍啟用多分頁 IndexedDB 快取時觸發）：
+// 一旦發生，該分頁的 Firestore 佇列會永久失效直到重新整理，但老師本機資料完好無損。
+function isFirestoreAssertion(error) {
+    return /FIRESTORE\s*\(\d+\.\d+\.\d+\)\s*INTERNAL ASSERTION FAILED:\s*Unexpected state/i.test(String(error?.message || ''));
+}
+
 function isPageBusy() {
     try {
         if (typeof window.getTimerState === 'function' && window.getTimerState()?.running) return true;
@@ -318,6 +311,7 @@ window.FirebaseConfig = {
     isGoogleUser: isGoogleUser,
     canWriteCloud: canWriteCloud,
     isClientTerminated: isClientTerminated,
+    isFirestoreAssertion: isFirestoreAssertion,
     isPageBusy: isPageBusy,
 };
 
