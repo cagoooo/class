@@ -307,6 +307,16 @@
         layout: {} // { "row-col": studentId }
     };
 
+    // 存下來的座位表可能缺欄位（還原舊備份時補成 {}、別台舊版資料只有行列數）：缺什麼補什麼，
+    // 不然畫座位時讀 layout['0-0'] 會整個停掉（2026-12-02 17:38「Cannot read properties of undefined (reading '0-0')」）。
+    function normalizeSeatingConfig(value) {
+        const config = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+        const size = v => Math.min(10, Math.max(1, parseInt(v, 10) || 6));
+        const layout = config.layout && typeof config.layout === 'object' && !Array.isArray(config.layout) ? config.layout : {};
+        return { ...config, rows: size(config.rows), cols: size(config.cols), layout };
+    }
+    window.normalizeSeatingConfig = normalizeSeatingConfig;
+
     /**
      * 顯示座位表
      */
@@ -318,7 +328,7 @@
         const saved = localStorage.getItem('seatingConfig');
         if (saved) {
             try {
-                seatingConfig = JSON.parse(saved);
+                seatingConfig = normalizeSeatingConfig(JSON.parse(saved));
             } catch (e) { }
         }
 
