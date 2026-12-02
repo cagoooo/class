@@ -1,3 +1,8 @@
+## 2026-12-02 同步途中變成匿名訪客不再誤報寵物系統失敗 v3.75.5
+
+- **錯誤通知**：老師同步到一半時這台變成匿名訪客（登出、或 Google 登入過期），雲端拒絕匿名寫入是預期的，卻被當成「寵物系統操作失敗：Missing or insufficient permissions」推了 Chat 卡片（12/02 08:01、08:43 各一張）。現在改成「等老師重新登入」：資料留在這台、同步燈號顯示未登入，重新登入 Google 後照常上傳。Google 帳號被雲端拒絕仍照常通報。
+- `scripts/test-data-safety.cjs` 新增對應測試（共 99 項）。
+
 ## 2026-12-01 停用 Firestore 多分頁本機快取並改用單次集合讀取分段 v3.75.4
 
 - **雲端同步穩定性**：針對今日（12/1 15:29、15:55）Windows Chrome 連續回報「雲端備份分段不完整，未還原」與「FIRESTORE (9.22.0) INTERNAL ASSERTION FAILED: Unexpected state」，唯讀核對雲端資料庫確認該班 21 個分段與校驗碼完全無缺。根因是 `js/firebase-config.js` 仍啟用 Firestore 9.22.0 多分頁 IndexedDB 離線持久化（`enablePersistence({ synchronizeTabs: true })`），且 `CloudSafety.read` 以 21 個並發單文件查詢讀取同一個 `parts` 集合群組；在多分頁或休眠喚醒狀態下，Firestore 9.22.0 的 `parts` 集合群組快取指標會漏掉同時間回傳的分段而假回 `exists: false`，並觸發內部佇列斷言使該分頁連線永久失效。

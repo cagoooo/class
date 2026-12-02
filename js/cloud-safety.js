@@ -728,6 +728,12 @@
             if (!silent) window.NotificationSystem?.warning?.('雲端連線狀態異常，資料已存在這台裝置；重新整理頁面後會繼續同步');
             return;
         }
+        // 同步途中這台已經不是 Google 登入（登出、登入過期後換成匿名訪客）：寫入被資料庫規則擋下是預期的，
+        // 資料都還在這台、等老師重新登入就會上傳，不是寵物系統故障（2026-12-02 08:01、08:43 兩張匿名
+        // 「Missing or insufficient permissions」卡）。Google 帳號被擋仍照常通報。
+        if (error?.code === 'permission-denied' && !window.FirebaseConfig?.canWriteCloud?.()) {
+            error = Object.assign(Error('登入 Google 才會雲端備份與跨裝置同步；目前資料只存在這台裝置'), { code: 'sync-auth-required' });
+        }
         // 可恢復的前置條件不代表寵物操作失敗；保留所有待同步資料。
         if (error?.code === 'sync-auth-required' || error?.code === 'sync-offline') {
             window.SyncStatusIndicator?.setState(error.code === 'sync-offline' ? 'disconnected' : 'offline');

@@ -245,6 +245,16 @@ let passed=0;async function test(name,fn){await fn();console.log('PASS',name);pa
   await a.s.report(Object.assign(Error('Firestore service unavailable.'),{code:'unavailable'}),'A',true);
   assert.equal(a.petErrors.length,1);
  });
+ await test('同步途中變成匿名訪客被資料庫擋下不發寵物錯誤，Google 帳號被擋照常通報',async()=>{
+  const a=setup(); let state=''; a.c.SyncStatusIndicator={setState:v=>state=v};
+  const denied=()=>Object.assign(Error('Missing or insufficient permissions.'),{code:'permission-denied'});
+  a.c.FirebaseConfig.canWriteCloud=()=>false;
+  await a.s.report(denied(),'A',true);
+  assert.equal(a.petErrors.length,0); assert.equal(state,'offline');
+  a.c.FirebaseConfig.canWriteCloud=()=>true;
+  await a.s.report(denied(),'A',true);
+  assert.equal(a.petErrors.length,1);
+ });
  const mergePair=async()=>{const a=setup();await a.s.publish();const b=setup(a.db);await b.s.restore(await b.s.read());return{a,b};};
  const addPoints=(env,id,points,coinDelta=0)=>{env.c.pointsHistory.unshift({id,createdAtMs:Date.now(),studentId:1,points,petEvent:true,petXp:points,coinDelta});env.c.students[0].points+=points;env.save();};
  const away=env=>env.storage.setItem('currentClassId','other');
