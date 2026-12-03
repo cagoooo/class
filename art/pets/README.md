@@ -48,3 +48,5 @@ v3.71.0（2026-11-22）：新增第四階段「閃耀」（`glory`，Lv.8／成�
 - 新增：頭頂金色皇冠（5 尖角＋頂端小珠＋正面粉紅寶石，建在原始頭頂座標，跟著頭一起放大、歪頭時一起轉）、底座金環、身旁 4 顆十字星光。
 - 30 種 × 5 表情 = 150 張，檔名 `{種類}-glory-{表情}.webp`，全套共 600 張。`verify-pet-evolution.py` 檢查閃耀期輪廓比成熟期高 2%～12%（只多皇冠、沒有變大）。
 - 前端：`appearance()` Lv.8 起回傳 glory、圖鑑多一格「閃耀・Lv.8」、Lv.8 升級提示「閃耀造型」、成長指南多一步、分享頁依 maxLevel ≥ 8 顯示閃耀造型；`PET_ART_REV` 改 3.71.0。
+
+v3.76.0（2026-12-03）：新增「左右轉動」素材。`scripts/render-pet-turntable.py` 在 Blender 背景模式（`blender --factory-startup --background --gpu-backend opengl --python ...`）直接建模，鏡頭燈光不動、寵物整隻繞垂直軸轉，30 種 × 4 階段各 12 角度（normal 表情，第 0 格等於原本正面圖），輸出到 `art/pets/turntable/`（不進版控）；`scripts/pack-pet-turntable.py` 每格縮成 360×405、合成 4320×405 長條圖到 `assets/pets/turntable/`。每階段約 15 秒、全套約 30 分鐘。改了建模或配色後要一起重渲，並改 `js/class-pets.js` 的 `PET_TURN_REV`。

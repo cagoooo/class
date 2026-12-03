@@ -16,6 +16,7 @@ Thumbs.db
 
 # Reproducible intermediate Blender renders and machine-local MCP logs
 art/pets/renders/
+art/pets/turntable/
 art/pets/*.log
 art/pets/*.err
 art/pets/render-one.py

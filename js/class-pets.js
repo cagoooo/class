@@ -114,13 +114,105 @@
         target.classList.add('pet-outside'); target.classList.toggle('pet-page-hidden',document.hidden);
         observedPets.add(target); petVisibilityObserver.observe(target);
     }
+    // v3.76.0 左右轉動：Blender 每種寵物、每個階段多渲染一圈 12 個角度（normal 表情），合成一張橫向長條圖。
+    // 只有在學生真的開始拖曳（或按方向鍵）時才下載那一張；第 0 格就是原本的正面圖，轉回正面時改回原圖（保留表情）。
+    // 樣式全部寫在元素上：老師的瀏覽器可能拿到舊版 css 配新版 js（GitHub Pages 不看 ?v=）。
+    const PET_TURN_REV = '3.76.0', TURN_FRAMES = 12;
+    const turnBase = assetBase.replace(/rendered\/$/, 'turntable/');
+    function enableTurntable(target, picture, kind, xp, markTurned) {
+        const look = appearance(xp).id;
+        if (look === 'egg') return;
+        const url = turnBase + kind + '-' + look + '.webp?v=' + PET_TURN_REV;
+        let frame = 0, sheet = null, loading = null, failed = false, layer = null, returnTimer, returnStep;
+        let startX = 0, startFrame = 0, pointerId = null, dragging = false;
+        target.style.touchAction = 'pan-y'; // 上下仍可捲動頁面，左右拖曳交給寵物
+        const load = () => {
+            if (sheet || failed) return Promise.resolve(sheet);
+            if (!loading) loading = new Promise(resolve => {
+                const img = new Image();
+                img.onload = () => { sheet = img; resolve(img); };
+                img.onerror = () => { failed = true; resolve(null); };
+                img.src = url;
+            });
+            return loading;
+        };
+        const paint = () => {
+            if (!sheet || !picture.isConnected) return;
+            if (frame === 0) { if (layer) layer.style.display = 'none'; picture.style.opacity = ''; return; }
+            const w = picture.offsetWidth, h = picture.offsetHeight;
+            if (!w || !h) return;
+            const fw = Math.min(w, h * 8 / 9), fh = fw * 9 / 8; // 圖是 480×540，照 object-fit: contain 的方式置中
+            if (!layer) {
+                layer = document.createElement('span');
+                layer.className = 'pet-turntable';
+                layer.setAttribute('aria-hidden', 'true');
+                Object.assign(layer.style, { position: 'absolute', pointerEvents: 'none', backgroundRepeat: 'no-repeat', zIndex: '1' });
+                target.insertBefore(layer, picture.nextSibling);
+            }
+            Object.assign(layer.style, {
+                display: 'block', left: (picture.offsetLeft + (w - fw) / 2) + 'px', top: (picture.offsetTop + (h - fh) / 2) + 'px',
+                width: fw + 'px', height: fh + 'px', backgroundImage: 'url("' + sheet.src + '")',
+                backgroundSize: (fw * TURN_FRAMES) + 'px ' + fh + 'px', backgroundPosition: (-frame * fw) + 'px 0'
+            });
+            picture.style.opacity = '0';
+        };
+        const setFrame = next => { frame = ((next % TURN_FRAMES) + TURN_FRAMES) % TURN_FRAMES; paint(); };
+        const stopReturn = () => { clearTimeout(returnTimer); clearInterval(returnStep); };
+        const scheduleReturn = () => {
+            stopReturn();
+            returnTimer = setTimeout(() => {
+                if (motionReduced()) { setFrame(0); return; }
+                returnStep = setInterval(() => {
+                    if (frame === 0 || !target.isConnected) { clearInterval(returnStep); return; }
+                    setFrame(frame + (frame <= TURN_FRAMES / 2 ? -1 : 1)); // 走近的那一邊轉回正面
+                }, 70);
+            }, 4000);
+        };
+        target.addEventListener('pointerdown', event => {
+            if (event.button !== 0 && event.pointerType === 'mouse') return;
+            pointerId = event.pointerId; startX = event.clientX; startFrame = frame; dragging = false;
+        });
+        target.addEventListener('pointermove', event => {
+            if (event.pointerId !== pointerId) return;
+            const dx = event.clientX - startX;
+            if (!dragging) {
+                if (Math.abs(dx) < 8) return;
+                dragging = true; stopReturn(); load().then(paint);
+                try { target.setPointerCapture(pointerId); } catch (e) { /* 舊瀏覽器沒有也能轉 */ }
+                target.classList.add('pet-turning'); target.style.cursor = 'grabbing';
+            }
+            const step = Math.max(10, (picture.offsetWidth || 140) / 9); // 拖過約一個半寵物寬轉一整圈
+            setFrame(startFrame + Math.round(dx / step));
+        });
+        const end = event => {
+            if (event.pointerId !== pointerId) return;
+            pointerId = null;
+            if (!dragging) return;
+            dragging = false; markTurned(); setTimeout(() => { target.classList.remove('pet-turning'); }, 0);
+            target.style.cursor = '';
+            scheduleReturn();
+        };
+        target.addEventListener('pointerup', end);
+        target.addEventListener('pointercancel', end);
+        target.addEventListener('keydown', event => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            event.preventDefault(); stopReturn();
+            const delta = event.key === 'ArrowRight' ? 1 : -1;
+            load().then(() => { setFrame(frame + delta); scheduleReturn(); });
+        });
+        // 電腦用滑鼠拖曳時，瀏覽器預設會把圖片當成「拖放檔案」搶走滑鼠事件
+        picture.draggable = false;
+        target.addEventListener('dragstart', event => event.preventDefault());
+    }
     function interactivePortrait(kind, xp, mood = 'normal', options = {}) {
         const egg = xp < 10;
         kind = Object.hasOwn(pets, kind) ? kind : 'cat';
         let previous = {actions:[],texts:[]}, timer, animation, generation = 0;
+        let justTurned = false;
         const picture = portrait(kind,xp,mood), originalSrc = picture.src, originalAlt = picture.alt;
         const target = button(undefined, event => {
             event.stopPropagation();
+            if (justTurned) { justTurned = false; return; } // 剛剛是左右拖曳轉動，不算點一下
             const reaction = interactionFor(kind,xp,previous); previous = {actions:[...previous.actions,reaction.action].slice(-3),texts:[...previous.texts,reaction.text].slice(-4)};
             const token = ++generation; clearTimeout(timer); animation?.cancel();
             bubble.textContent = reaction.text; bubble.hidden = false;
@@ -143,10 +235,11 @@
                 if (picture.isConnected) { picture.src = originalSrc; picture.alt = originalAlt; }
             },3600);
         }, 'pet-touch');
-        target.setAttribute('aria-label',egg ? '和神祕寵物蛋互動' : '和'+pets[kind][1]+'互動');
-        target.title = '點一下，隨機動作與悄悄話；Lv.3 與 Lv.5 解鎖更多互動';
+        target.setAttribute('aria-label',egg ? '和神祕寵物蛋互動' : '和'+pets[kind][1]+'互動，左右方向鍵可以轉動');
+        target.title = egg ? '點一下，隨機動作與悄悄話' : '點一下打招呼；按住左右拖曳可以轉一圈看細節';
         const bubble = el('span','','pet-touch-reply');bubble.hidden = true;bubble.setAttribute('role','status');bubble.setAttribute('aria-live','polite');bubble.setAttribute('aria-atomic','true');
         target.append(picture,bubble); trackPetVisibility(target);
+        if (!egg) enableTurntable(target, picture, kind, xp, () => { justTurned = true; setTimeout(() => { justTurned = false; }, 400); });
         if (options.reward && !egg) decorate(target, xp);
         return target;
     }
@@ -386,7 +479,7 @@
         const hero = el('section', undefined, 'pet-profile-hero');
         const displayName = profile.nickname || (profile.level ? pets[student.classPet]?.[1] || '我的寵物' : '神祕寵物蛋');
         const showcase = el('div', undefined, 'pet-profile-showcase');
-        showcase.append(el('span', profile.level ? 'Lv.' + profile.level + ' · ' + appearance(profile.xp).label + ' · ' + levelTitle(profile.level) : '等待孵化', 'pet-profile-badge'), interactivePortrait(student.classPet, profile.xp, student.classPetMood, { reward: true }), el('p', '輕點一下，和牠打個招呼', 'pet-profile-caption'));
+        showcase.append(el('span', profile.level ? 'Lv.' + profile.level + ' · ' + appearance(profile.xp).label + ' · ' + levelTitle(profile.level) : '等待孵化', 'pet-profile-badge'), interactivePortrait(student.classPet, profile.xp, student.classPetMood, { reward: true }), el('p', '輕點打招呼，按住左右拖曳可以轉一圈', 'pet-profile-caption'));
         const summary = el('div', undefined, 'pet-profile-summary');
         summary.append(el('p', profile.name + '的成長夥伴', 'pet-profile-caption'), el('h3', displayName));
         const stats = el('dl', undefined, 'pet-profile-stats');
@@ -1317,7 +1410,7 @@
             const notice = el('aside', undefined, 'pet-collection-celebration'); notice.setAttribute('role', 'status');
             notice.append(el('strong', `🎉 全班收集里程碑！已發現 ${collectionCelebration.count} / 30 種`), button('關閉慶祝', () => { collectionCelebration = null; render(); })); root.append(notice);
         }
-        root.append(el('p', '輕點蛋或寵物，隨機動作與悄悄話！Lv.1 基本互動 → Lv.3 新姿態 → Lv.5 進階互動。尚未達到的造型保留驚喜；互動不增加成長值或金幣。', 'pet-touch-hint'));
+        root.append(el('p', '輕點蛋或寵物，隨機動作與悄悄話；按住寵物左右拖曳，可以轉一圈看背後的細節！Lv.1 基本互動 → Lv.3 新姿態 → Lv.5 進階互動。尚未達到的造型保留驚喜；互動不增加成長值或金幣。', 'pet-touch-hint'));
         root.append(button(`全班收集圖鑑 · ${Object.keys(collectionFor()).length} / ${Object.keys(pets).length}`, openCollection, 'pet-collection-entry'));
         window.PetShare?.renderPanel?.(root);
         renderQuests(root);
