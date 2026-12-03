@@ -28,23 +28,30 @@
 
     const LS_LAST_BACKUP = 'dsg_lastBackupAt';
     const LS_SNOOZE = 'dsg_bannerSnoozeUntil';
+    const LS_PRESSURE_SNOOZE = 'dsg_pressureSnoozeUntil';
     /**
      * v3.28.2：門檻改看 localStorage，而不是 navigator.storage.estimate() 的總用量。
-     *
-     * 舊版的條件是「總用量 ≥ 50MB 或 已用/配額 ≥ 70%」，但 estimate() 算的是
-     * Cache Storage（PWA 預快取本身就好幾 MB）＋ IndexedDB（Firestore 離線快取可以到數十 MB）
-     * ＋ localStorage 的總和，而且瀏覽器回收空間很慢。結果是：王薇婷老師早上才清過一次，
-     * 橫幅馬上又跳出來，而她真正會出事的地方根本不是那 50MB。
-     *
-     * 真正會讓資料寫不進去的是 localStorage 的 5～10MB 上限——超過就丟 QuotaExceededError。
-     * 所以改成直接量 localStorage 的實際用量，接近上限才提醒；estimate() 只留「整個瀏覽器
-     * 幾乎滿了（≥ 90%）」這個極端情況當第二道。
+     * v3.75.8：依瀏覽器實際上限分流——Chrome／Edge／Firefox 的 localStorage 上限是
+     * 5,242,880 個 UTF-16 字元（即 localStorageBytes() 算出來的 10 MB），Safari／iOS
+     * 則是 5 MB。舊版一律把 3.5 MB 當門檻，導致 Windows Chrome 用到 5.4 MB（僅 54%）
+     * 就一直誤報「空間快滿了」。現在兩邊都在約 75% 溫和提醒、92% 才突破略過強提醒。
      */
-    const LS_PRESSURE_BYTES = 3.5 * 1024 * 1024;  // localStorage 已用 ≥ 3.5MB（上限約 5MB）
+    const LS_WARN_CHROME_BYTES = 7.5 * 1024 * 1024;
+    const LS_CRIT_CHROME_BYTES = 9.2 * 1024 * 1024;
+    const LS_WARN_SAFARI_BYTES = 3.8 * 1024 * 1024;
+    const LS_CRIT_SAFARI_BYTES = 4.6 * 1024 * 1024;
     const PRESSURE_RATIO = 0.9;                   // 或整個瀏覽器配額已用 ≥ 90%
     const STALE_DAYS = 7;                         // 超過 7 天沒備份就提醒
     const SNOOZE_MS = 24 * 60 * 60 * 1000;        // 「今天不再提醒」snooze 1 天
     const SNOOZE_LONG_MS = 30 * 24 * 60 * 60 * 1000;  // 「30 天內不再提醒」
+
+    function lsThresholds() {
+        const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+        const isSafari = /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(ua);
+        return isSafari
+            ? { warn: LS_WARN_SAFARI_BYTES, critical: LS_CRIT_SAFARI_BYTES }
+            : { warn: LS_WARN_CHROME_BYTES, critical: LS_CRIT_CHROME_BYTES };
+    }
 
     // ───────────────── 工具 ─────────────────
     // 直接讀寫（繞過 class-aware-storage 的班級路由攔截，避免讀到錯班別資料）
@@ -55,6 +62,19 @@
     function rawSet(k, v) {
         try { if (window.ClassAwareStorage && ClassAwareStorage.rawSet) ClassAwareStorage.rawSet(k, v); else localStorage.setItem(k, v); }
         catch (e) { /* 配額滿時寫時間戳可能失敗，可忽略 */ }
+    }
+    function rawRemove(k) {
+        try { if (window.ClassAwareStorage && ClassAwareStorage.rawRemove) ClassAwareStorage.rawRemove(k); else localStorage.removeItem(k); }
+        catch (e) { /* ignore */ }
+    }
+    // 已用 Google 登入且完成過雲端同步時，先前未登入／匿名期間留在本機的 classManager_autoBackup
+    // （最高可占 2.4 MB）已經不需要，主動清掉以釋放 localStorage 空間；未登入絕不動它（v3.75.8）。
+    function reclaimRedundantAutoBackup() {
+        try {
+            if (!window.FirebaseConfig?.canWriteCloud?.()) return;
+            if (!rawGet('lastSyncTime')) return;
+            if (rawGet('classManager_autoBackup') != null) rawRemove('classManager_autoBackup');
+        } catch (e) { /* ignore */ }
     }
     function isLoggedInToCloud() {
         try {
@@ -334,11 +354,14 @@
         bar.className = 'dsg-banner ' + (state.pressure ? 'is-pressure' : 'is-stale');
         // 顯示 localStorage 的實際用量（真正會滿的那一個），而不是整個瀏覽器的總用量
         const usageTxt = state.est && state.est.lsBytes ? '（本機資料已用約 ' + fmtBytes(state.est.lsBytes) + '）' : '';
+        const loggedIn = isLoggedInToCloud();
         const headline = state.pressure
-            ? '⚠️ 本機儲存空間快滿了' + usageTxt + '，資料可能存不進去，請先下載備份或登入雲端同步！'
+            ? (loggedIn
+                ? '⚠️ 這台電腦的暫存空間快滿了' + usageTxt + '，新紀錄可能存不進去（雲端資料不受影響，建議先下載一份備份或封存舊學期）。'
+                : '⚠️ 本機儲存空間快滿了' + usageTxt + '，資料可能存不進去，請先下載備份或登入雲端同步！')
             : !lastBackupAt() ? '📥 目前尚無備份紀錄，建議先下載第一份備份，保護班級資料。'
             : '📅 你已經超過 ' + STALE_DAYS + ' 天沒備份了，建議現在下載一份，以免資料意外消失。';
-        const cloudBtn = isLoggedInToCloud() ? '' : '<button class="dsg-bn-btn dsg-bn-cloud" data-act="cloud">☁️ 登入雲端同步</button>';
+        const cloudBtn = loggedIn ? '' : '<button class="dsg-bn-btn dsg-bn-cloud" data-act="cloud">☁️ 登入雲端同步</button>';
         bar.innerHTML = `
             <div class="dsg-bn-text">${headline}
                 <span class="dsg-bn-sub">提醒：清除瀏覽器的「暫存／Cookie／網站資料」會一併刪掉本機的學生、加扣分與互動紀錄，且無法復原。</span>
@@ -354,6 +377,7 @@
 
         bar.querySelector('[data-act="backup"]').addEventListener('click', () => {
             if (downloadBackup()) {
+                if (state.pressure) rawSet(LS_PRESSURE_SNOOZE, String(Date.now() + SNOOZE_MS));
                 bar.querySelector('.dsg-bn-text').innerHTML =
                     '✅ 備份已下載！請把這個檔案存到電腦或雲端硬碟。現在清除暫存就安全了。';
                 setTimeout(() => bar.remove(), 5000);
@@ -362,27 +386,37 @@
         const cloud = bar.querySelector('[data-act="cloud"]');
         if (cloud) cloud.addEventListener('click', triggerCloudLogin);
         bar.querySelector('[data-act="dismiss"]').addEventListener('click', () => {
-            rawSet(LS_SNOOZE, String(Date.now() + SNOOZE_MS));
+            const until = String(Date.now() + SNOOZE_MS);
+            rawSet(LS_SNOOZE, until);
+            if (state.pressure) rawSet(LS_PRESSURE_SNOOZE, until);
             bar.remove();
         });
-        // 老師反映「一直跳出來、清過了還跳」，給一個真的能安靜一陣子的選項
+        // 老師反映「一直跳出來、清過了還跳」，點了就要真的安靜（未逼近 92% 寫入崩潰線前不再打擾）
         bar.querySelector('[data-act="dismiss-long"]').addEventListener('click', () => {
-            rawSet(LS_SNOOZE, String(Date.now() + SNOOZE_LONG_MS));
+            const until = String(Date.now() + SNOOZE_LONG_MS);
+            rawSet(LS_SNOOZE, until);
+            if (state.pressure) rawSet(LS_PRESSURE_SNOOZE, until);
             bar.remove();
         });
     }
 
     function checkStorage(force) {
         if (!hasMeaningfulData()) return;
-        // 「30 天內不用提醒我」只管「很久沒備份」；儲存空間快滿照樣要說，否則加扣分寫不進去時老師毫無預警（v3.74.1）
+        // 「30 天內不用提醒我」在「很久沒備份」橫幅上只管 stale，不擋往後第一次出現的空間警告；
+        // 但老師若在「空間快滿」橫幅上明確按了不再提醒，就記入 LS_PRESSURE_SNOOZE 讓它真的安靜，
+        // 只在真正逼近 92% 寫入上限時才突破提醒（v3.75.8）。
         const snoozed = !force && Date.now() < parseInt(rawGet(LS_SNOOZE) || '0', 10);
+        const pressureSnoozed = !force && Date.now() < parseInt(rawGet(LS_PRESSURE_SNOOZE) || '0', 10);
         // 安靜挑戰常投影在大螢幕上，麥克風開著時先不跳提醒；每 10 分鐘會再檢查一次
         if (!force && window.QuietChallenge?.isActive?.()) return;
+        reclaimRedundantAutoBackup();
         estimateUsage().then(est => {
             const ratio = est.quota ? est.usage / est.quota : 0;
             // localStorage 才是加扣分寫不進去的主因；estimate() 的總用量只當極端情況的第二道
             const lsBytes = localStorageBytes();
-            const pressure = lsBytes >= LS_PRESSURE_BYTES || ratio >= PRESSURE_RATIO;
+            const { warn, critical } = lsThresholds();
+            const criticalPressure = lsBytes >= critical || ratio >= PRESSURE_RATIO;
+            const pressure = criticalPressure || (!pressureSnoozed && lsBytes >= warn);
             est.lsBytes = lsBytes;
             const stale = !snoozed && daysSince(lastBackupAt()) >= STALE_DAYS;
             if (pressure || stale) showBanner({ pressure, stale, est });
@@ -395,7 +429,8 @@
         guardClear,
         downloadBackup,
         getBackupInfo,
-        checkStorage: () => checkStorage(true)
+        checkStorage: () => checkStorage(true),
+        checkAuto: () => checkStorage(false)
     };
 
     // ───────────────── 啟動 ─────────────────

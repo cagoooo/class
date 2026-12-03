@@ -63,6 +63,7 @@ jobs:
           node scripts/test-site-publish-scope.cjs
           node scripts/test-firestore-sync-v3754.cjs
           node scripts/test-auth-restore-v3757.cjs
+          node scripts/test-storage-banner-v3758.cjs
 
       - name: Inject Secrets 💉
         run: python .github/inject.py
