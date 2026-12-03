@@ -114,17 +114,20 @@
         target.classList.add('pet-outside'); target.classList.toggle('pet-page-hidden',document.hidden);
         observedPets.add(target); petVisibilityObserver.observe(target);
     }
-    // v3.76.0 左右轉動：Blender 每種寵物、每個階段多渲染一圈 12 個角度（normal 表情），合成一張橫向長條圖。
+    // v3.76.0 左右轉動：Blender 每種寵物、每個階段多渲染一圈角度（normal 表情），合成一張橫向長條圖。
+    // v3.76.1 更平滑：一圈 12 格補成 24 格（每格 15 度）；角度用小數連續變化，相鄰兩格淡入淡出交疊；
+    //   拖曳時畫面以緩動追上手指、放開有慣性滑行，轉回正面也是緩動，不再一格一格跳。
     // 只有在學生真的開始拖曳（或按方向鍵）時才下載那一張；第 0 格就是原本的正面圖，轉回正面時改回原圖（保留表情）。
     // 樣式全部寫在元素上：老師的瀏覽器可能拿到舊版 css 配新版 js（GitHub Pages 不看 ?v=）。
-    const PET_TURN_REV = '3.76.0', TURN_FRAMES = 12;
+    const PET_TURN_REV = '3.76.1', TURN_FRAMES = 24;
     const turnBase = assetBase.replace(/rendered\/$/, 'turntable/');
     function enableTurntable(target, picture, kind, xp, markTurned) {
         const look = appearance(xp).id;
         if (look === 'egg') return;
+        const N = TURN_FRAMES;
         const url = turnBase + kind + '-' + look + '.webp?v=' + PET_TURN_REV;
-        let frame = 0, sheet = null, loading = null, failed = false, layer = null, returnTimer, returnStep;
-        let startX = 0, startFrame = 0, pointerId = null, dragging = false;
+        let pos = 0, goal = 0, sheet = null, loading = null, failed = false, layers = null, raf = 0, returnTimer;
+        let startX = 0, startGoal = 0, pointerId = null, dragging = false, lastX = 0, lastT = 0, velocity = 0;
         target.style.touchAction = 'pan-y'; // 上下仍可捲動頁面，左右拖曳交給寵物
         const load = () => {
             if (sheet || failed) return Promise.resolve(sheet);
@@ -136,53 +139,77 @@
             });
             return loading;
         };
+        const makeLayer = () => {
+            const layer = document.createElement('span');
+            layer.className = 'pet-turntable';
+            layer.setAttribute('aria-hidden', 'true');
+            Object.assign(layer.style, { position: 'absolute', pointerEvents: 'none', backgroundRepeat: 'no-repeat', zIndex: '1' });
+            target.insertBefore(layer, picture.nextSibling);
+            return layer;
+        };
         const paint = () => {
             if (!sheet || !picture.isConnected) return;
-            if (frame === 0) { if (layer) layer.style.display = 'none'; picture.style.opacity = ''; return; }
+            const p = ((pos % N) + N) % N;
+            if (Math.abs(p) < 0.02 || Math.abs(p - N) < 0.02) { // 回到正面：顯示原圖（保留老師選的表情）
+                if (layers) layers.forEach(l => { l.style.display = 'none'; });
+                picture.style.opacity = '';
+                return;
+            }
             const w = picture.offsetWidth, h = picture.offsetHeight;
             if (!w || !h) return;
             const fw = Math.min(w, h * 8 / 9), fh = fw * 9 / 8; // 圖是 480×540，照 object-fit: contain 的方式置中
-            if (!layer) {
-                layer = document.createElement('span');
-                layer.className = 'pet-turntable';
-                layer.setAttribute('aria-hidden', 'true');
-                Object.assign(layer.style, { position: 'absolute', pointerEvents: 'none', backgroundRepeat: 'no-repeat', zIndex: '1' });
-                target.insertBefore(layer, picture.nextSibling);
-            }
-            Object.assign(layer.style, {
-                display: 'block', left: (picture.offsetLeft + (w - fw) / 2) + 'px', top: (picture.offsetTop + (h - fh) / 2) + 'px',
-                width: fw + 'px', height: fh + 'px', backgroundImage: 'url("' + sheet.src + '")',
-                backgroundSize: (fw * TURN_FRAMES) + 'px ' + fh + 'px', backgroundPosition: (-frame * fw) + 'px 0'
-            });
+            if (!layers) layers = [makeLayer(), makeLayer()];
+            const a = Math.floor(p) % N, b = (a + 1) % N, mix = p - Math.floor(p);
+            const common = { display: 'block', left: (picture.offsetLeft + (w - fw) / 2) + 'px', top: (picture.offsetTop + (h - fh) / 2) + 'px',
+                width: fw + 'px', height: fh + 'px', backgroundImage: 'url("' + sheet.src + '")', backgroundSize: (fw * N) + 'px ' + fh + 'px' };
+            Object.assign(layers[0].style, common, { backgroundPosition: (-a * fw) + 'px 0', opacity: '1' });
+            Object.assign(layers[1].style, common, { backgroundPosition: (-b * fw) + 'px 0', opacity: String(mix) });
             picture.style.opacity = '0';
         };
-        const setFrame = next => { frame = ((next % TURN_FRAMES) + TURN_FRAMES) % TURN_FRAMES; paint(); };
-        const stopReturn = () => { clearTimeout(returnTimer); clearInterval(returnStep); };
+        let lastTick = 0;
+        const tick = now => {
+            raf = 0;
+            if (!target.isConnected) return;
+            // 依實際經過時間計算：學校較慢的電腦掉格時，轉動速度與慣性距離仍然一樣
+            const dt = lastTick ? Math.min(64, Math.max(1, now - lastTick)) : 16; lastTick = now;
+            if (!dragging && Math.abs(velocity) > 0.002 && !motionReduced()) { goal += velocity * dt; velocity *= Math.pow(0.92, dt / 16); } // 放手後慣性滑行
+            const diff = goal - pos;
+            if (motionReduced() || Math.abs(diff) < 0.01) pos = goal; else pos += diff * (1 - Math.pow(0.7, dt / 16));
+            paint();
+            if (pos !== goal || (!dragging && Math.abs(velocity) > 0.002 && !motionReduced())) raf = requestAnimationFrame(tick);
+            else { lastTick = 0; if (!dragging) scheduleReturn(); }
+        };
+        const run = () => { if (!raf) raf = requestAnimationFrame(tick); };
+        const stopReturn = () => { clearTimeout(returnTimer); };
         const scheduleReturn = () => {
             stopReturn();
             returnTimer = setTimeout(() => {
-                if (motionReduced()) { setFrame(0); return; }
-                returnStep = setInterval(() => {
-                    if (frame === 0 || !target.isConnected) { clearInterval(returnStep); return; }
-                    setFrame(frame + (frame <= TURN_FRAMES / 2 ? -1 : 1)); // 走近的那一邊轉回正面
-                }, 70);
+                const p = ((goal % N) + N) % N;
+                velocity = 0;
+                goal = goal - p + (p > N / 2 ? N : 0); // 走近的那一邊轉回正面
+                if (goal !== pos) { returnTimer = null; run(); }
             }, 4000);
         };
         target.addEventListener('pointerdown', event => {
             if (event.button !== 0 && event.pointerType === 'mouse') return;
-            pointerId = event.pointerId; startX = event.clientX; startFrame = frame; dragging = false;
+            pointerId = event.pointerId; startX = lastX = event.clientX; lastT = event.timeStamp; startGoal = goal; dragging = false;
         });
         target.addEventListener('pointermove', event => {
             if (event.pointerId !== pointerId) return;
             const dx = event.clientX - startX;
             if (!dragging) {
                 if (Math.abs(dx) < 8) return;
-                dragging = true; stopReturn(); load().then(paint);
+                dragging = true; stopReturn(); velocity = 0; startX = event.clientX; startGoal = goal;
+                load().then(run);
                 try { target.setPointerCapture(pointerId); } catch (e) { /* 舊瀏覽器沒有也能轉 */ }
                 target.classList.add('pet-turning'); target.style.cursor = 'grabbing';
             }
-            const step = Math.max(10, (picture.offsetWidth || 140) / 9); // 拖過約一個半寵物寬轉一整圈
-            setFrame(startFrame + Math.round(dx / step));
+            const step = Math.max(5, (picture.offsetWidth || 140) / 16); // 拖過約一個半寵物寬轉一整圈
+            goal = startGoal + (event.clientX - startX) / step;
+            const dt = Math.max(1, event.timeStamp - lastT);
+            velocity = velocity * 0.6 + ((event.clientX - lastX) / step / dt) * 0.4; // 每毫秒幾格
+            lastX = event.clientX; lastT = event.timeStamp;
+            run();
         });
         const end = event => {
             if (event.pointerId !== pointerId) return;
@@ -190,19 +217,33 @@
             if (!dragging) return;
             dragging = false; markTurned(); setTimeout(() => { target.classList.remove('pet-turning'); }, 0);
             target.style.cursor = '';
-            scheduleReturn();
+            if (event.timeStamp - lastT > 80) velocity = 0; // 停住才放手就不滑
+            velocity = Math.max(-0.06, Math.min(0.06, velocity));
+            run();
         };
         target.addEventListener('pointerup', end);
         target.addEventListener('pointercancel', end);
         target.addEventListener('keydown', event => {
             if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-            event.preventDefault(); stopReturn();
-            const delta = event.key === 'ArrowRight' ? 1 : -1;
-            load().then(() => { setFrame(frame + delta); scheduleReturn(); });
+            event.preventDefault(); stopReturn(); velocity = 0;
+            goal = Math.round(goal) + (event.key === 'ArrowRight' ? 2 : -2); // 一次轉 30 度
+            load().then(run);
         });
         // 電腦用滑鼠拖曳時，瀏覽器預設會把圖片當成「拖放檔案」搶走滑鼠事件
         picture.draggable = false;
         target.addEventListener('dragstart', event => event.preventDefault());
+    }
+    /** 圖卡式步驟：[[圖示, 標題, 一句說明], ...]，卡片之間有箭頭（v3.76.1）。 */
+    function flowCards(items, cls) {
+        const list = el('ol', undefined, 'pet-flow' + (cls ? ' ' + cls : ''));
+        for (const [icon, title, note] of items) { const li = el('li'); li.append(el('span', icon, 'pet-flow-icon'), el('strong', title), el('small', note)); list.append(li); }
+        return list;
+    }
+    /** 一行一個重點的小標籤：[[圖示, 短句], ...]（v3.76.1）。 */
+    function chips(items, cls) {
+        const list = el('ul', undefined, 'pet-chips' + (cls ? ' ' + cls : ''));
+        for (const [icon, text] of items) { const li = el('li'); li.append(el('span', icon, 'pet-chip-icon'), el('span', text)); list.append(li); }
+        return list;
     }
     function interactivePortrait(kind, xp, mood = 'normal', options = {}) {
         const egg = xp < 10;
@@ -929,8 +970,8 @@
         const config = settings(), origin = cid(), snapshot = fingerprint();
         const panel = el('details', undefined, 'pet-quests'); panel.dataset.petKey = 'quests';
         panel.append(el('summary', '🤝 全班共同任務與收藏蛋'));
-        panel.append(el('p', '老師確認全班共同努力 → 達標領蛋 → 點蛋揭曉。收藏蛋屬於全班，不扣金幣、不替換學生寵物；30 種等機率，可能抽到已收集的種類。'));
-        panel.append(el('p', '任務以臺灣日期計算；截止日後停止累積，已達標可稍後領蛋。領蛋前可撤銷誤記進度，領蛋後結案保留紀錄。全班共同受益，不逐人派發金幣。'));
+        panel.append(flowCards([['📝','建立任務','例：整潔比賽 5 次'],['✅','全班做到','按一次「＋1」'],['🥚','達標領蛋','開出的寵物加進全班圖鑑']], 'pet-quest-flow'));
+        panel.append(el('p', '收藏蛋屬於全班：不扣金幣，也不會換掉學生自己的寵物。', 'pet-guide-note'));
         const guard = async (message, action) => {
             if (!await confirmAction(message)) return;
             if (origin !== cid() || snapshot !== fingerprint()) return fail('班級或資料已更新，請重新確認任務。');
@@ -1209,7 +1250,7 @@
         coinText.append(el('strong', config.coinsEnabled ? '🪙 金幣累積中' : '🪙 金幣尚未啟用'), el('span', config.coinsEnabled ? '正向加分會同時發放金幣，學生可以用來兌換下面的獎勵。' : '啟用後，正向加分會同時發放等量金幣；之前的分數不會換算。'));
         coin.append(coinText, button(config.coinsEnabled ? '暫停累積' : '啟用本班金幣', requestCoinsToggle, config.coinsEnabled ? '' : 'pet-primary'));
         const coinGuide = el('details', undefined, 'pet-shop-guide'); coinGuide.dataset.petKey = 'coins-guide';
-        coinGuide.append(el('summary', '金幣怎麼運作？'), el('p', '金幣與成長值分開記錄。啟用後，原本正向加分會獲得等量金幣；自訂獎勵規則也一樣，加幾分就得幾枚金幣。舊分數不換算，一般扣分與分數歸零不扣金幣，撤銷獎勵會扣回該筆金幣。暫停累積後仍可使用餘額兌換。'));
+        coinGuide.append(el('summary', '金幣怎麼運作？'), chips([['🪙','加 1 分得 1 枚金幣'],['🛡️','扣分、歸零不扣金幣'],['↩️','撤銷獎勵會扣回'],['⏸️','暫停累積後，餘額照樣能兌換']]));
         panel.append(coin, coinGuide);
 
         // 2. 本班獎勵：直接在清單上改，不必先按「編輯」再到別處填表單
@@ -1384,33 +1425,28 @@
         const motion = button(reducePetMotion ? '減少動態：開啟' : '減少動態：關閉',()=>{reducePetMotion=!reducePetMotion;try{localStorage.setItem('petReduceMotion',String(reducePetMotion));}catch{} render();});motion.setAttribute('aria-pressed',String(reducePetMotion));root.append(motion);
         root.append(el('h2', '🐾 班級寵物'), el('p', `目前班級：${window.ClassProfiles?.currentProfile()?.name || '預設班級'}`, 'class-context'));
         if (!config.enabled) {
-            root.append(el('p', '從今天的努力開始養一隻寵物。啟用後，原本的正向加分會同時獲得等量成長值；舊分數不換算，扣分不讓寵物退化。'));
+            root.append(chips([['➕','啟用後，加分就會讓寵物長大'],['🛡️','扣分不會退化'],['🆕','從今天開始算，舊分數不換算']]));
             root.append(button('啟用本班寵物成長', () => saveSettings({ ...config, enabled: true, enabledAt: new Date().toISOString() }), 'pet-primary'));
             if (!config.coinsEnabled && !(window.pointsHistory || []).some(r => r.petEvent) && !config.quests?.length && !config.collectionEggs?.length) return;
         }
+        // v3.76.1：說明改成圖卡，一眼看懂；細節規則收成短標籤，不再一大段文字。
         const guide = el('details', undefined, 'pet-guide'); guide.dataset.petKey = 'guide';
-        const guideSummary=el('summary');guideSummary.append(el('strong','成長指南與同步說明'),el('span','孵化門檻・解鎖規則・換裝置三步驟','pet-guide-subtitle'));guide.append(guideSummary);
-        const guideBody=el('div',undefined,'pet-guide-body');
-        const growthGuide=el('section',undefined,'pet-guide-panel');growthGuide.append(el('h3','01　每一份努力，都讓牠長大'),el('p','啟用寵物成長後，正向加分會帶動成長，加幾分就長幾點成長值；自訂獎勵規則也一樣。'));
-        const path=el('ol',undefined,'pet-guide-path');
-        for(const [amount,title,description] of [['10','Lv.1 · 孵化','隨機揭曉你的成長夥伴'],['50','Lv.3 · 成長','解鎖新造型與新姿態'],['90','Lv.5 · 成熟','解鎖進階姿態與對話'],['150','Lv.8 · 閃耀','戴上皇冠、全身閃閃發亮']]) {const step=el('li');step.append(el('strong',amount+' 成長值'),el('span',title),el('small',description));path.append(step);}
-        growthGuide.append(path,el('p','以上為累積成長值；孵化後每增加 20 成長值升一級。','pet-guide-note'));
-        const guideRules=el('div',undefined,'pet-guide-rules');
-        for(const [title,copy] of [['分數與成長分開','一般扣分、分數歸零與金幣兌換不會讓寵物退化；撤銷誤加獎勵會回復該筆成長。'],['驚喜，留到解鎖那天',Object.keys(pets).length+' 種寵物隨機孵化，揭曉後固定保留；撤銷再加分不重抽。圖鑑只公開班級已獲得的種類與達成過的進化階段。'],['輕點互動，不花金幣','點按寵物會出現隨機動作與對話；表情與互動不增加或消耗成長值、分數或金幣。']]) {const item=el('section');item.append(el('h4',title),el('p',copy));guideRules.append(item);}
-        growthGuide.append(guideRules);
-        const eggGuide=el('details',undefined,'pet-guide-extra');eggGuide.dataset.petKey='egg-guide';eggGuide.append(el('summary','蛋殼如何隨成長改變？'),el('p','0–2：安靜孵育 → 3–5：出現裂紋 → 6–8：裂縫擴大 → 9：即將破殼 → 10：孵化揭曉。'));growthGuide.append(eggGuide);
-        const syncGuide=el('section',undefined,'pet-guide-panel pet-guide-sync');syncGuide.append(el('h3','02　換裝置，記得帶上班級成果'),el('p','資料先儲存在本機，完成雲端同步後，另一台裝置才能取得最新成果。'));
-        const syncSteps=el('ol',undefined,'pet-guide-sync-steps');
-        for(const [title,copy] of [['離開前：存到雲端','登入老師的 Google 帳號，點右上角頭像按「存全部班級」，確認顯示完成。'],['換裝置：取回這台電腦','登入同一帳號，點頭像按「取回全部班級」，確認班級與成果正確。'],['確認後：繼續操作','再進行加分或兌換；同一班請避免兩台裝置同時修改。']]){const item=el('li');item.append(el('strong',title),el('p',copy));syncSteps.append(item);}syncGuide.append(syncSteps);
-        syncGuide.append(el('p','離線或尚未登入時，請保留目前裝置的資料，恢復連線並登入後再同步。若出現版本差異，先備份與比較，再選擇要保留的版本。','pet-guide-sync-note'));
-        const notifications=el('details',undefined,'pet-guide-extra');notifications.dataset.petKey='notification-guide';notifications.append(el('summary','哪些活動會發送通知？'),el('p','孵化、升級、撤銷、兌換、退幣與設定變更彙整至每日戰報。真正的儲存或同步異常才依錯誤分類通知；單純未登入、離線等待不當作寵物故障。'));syncGuide.append(notifications);
-        guideBody.append(growthGuide,syncGuide);guide.append(guideBody);
+        const guideSummary=el('summary');guideSummary.append(el('strong','📖 寵物怎麼玩？'),el('span','三張圖卡，30 秒看懂','pet-guide-subtitle'));guide.append(guideSummary);
+        const guideBody=el('div',undefined,'pet-guide-body pet-guide-cards');
+        const growthGuide=el('section',undefined,'pet-guide-panel');growthGuide.append(el('h3','① 加分，寵物就長大'));
+        growthGuide.append(flowCards([['🥚','0','先孵蛋'],['🐣','10','孵化揭曉'],['🌱','50','長大一點'],['🌟','90','成熟'],['👑','150','戴皇冠閃耀']],'pet-guide-path'));
+        growthGuide.append(el('p','數字是累積成長值：加 1 分＝長 1 點。','pet-guide-note'));
+        const ruleGuide=el('section',undefined,'pet-guide-panel');ruleGuide.append(el('h3','② 放心用的小規則'));
+        ruleGuide.append(chips([['🛡️','扣分不會退化'],['🎲',Object.keys(pets).length+' 種隨機孵化，孵出就固定'],['👆','點牠打招呼、拖曳轉一圈，都免費'],['↩️','加錯分可以撤銷']]));
+        const syncGuide=el('section',undefined,'pet-guide-panel pet-guide-sync');syncGuide.append(el('h3','③ 換電腦也帶得走'));
+        syncGuide.append(flowCards([['🏫','舊電腦','點頭像「存全部班級」'],['🔑','新電腦','登入同一個 Google 帳號'],['🏠','新電腦','點頭像「取回全部班級」']],'pet-guide-sync-steps'));
+        guideBody.append(growthGuide,ruleGuide,syncGuide);guide.append(guideBody);
         root.append(guide);
         if (collectionCelebration?.classId === cid()) {
             const notice = el('aside', undefined, 'pet-collection-celebration'); notice.setAttribute('role', 'status');
             notice.append(el('strong', `🎉 全班收集里程碑！已發現 ${collectionCelebration.count} / 30 種`), button('關閉慶祝', () => { collectionCelebration = null; render(); })); root.append(notice);
         }
-        root.append(el('p', '輕點蛋或寵物，隨機動作與悄悄話；按住寵物左右拖曳，可以轉一圈看背後的細節！Lv.1 基本互動 → Lv.3 新姿態 → Lv.5 進階互動。尚未達到的造型保留驚喜；互動不增加成長值或金幣。', 'pet-touch-hint'));
+        root.append(chips([['👆','點一下：打招呼'],['↔️','按住左右拖：轉一圈'],['🔓','Lv.3、Lv.5 解鎖新動作']], 'pet-touch-hint'));
         root.append(button(`全班收集圖鑑 · ${Object.keys(collectionFor()).length} / ${Object.keys(pets).length}`, openCollection, 'pet-collection-entry'));
         window.PetShare?.renderPanel?.(root);
         renderQuests(root);

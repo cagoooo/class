@@ -576,3 +576,40 @@
 .pet-touch.pet-outside .pet-reward-aura, .pet-touch.pet-page-hidden .pet-reward-aura { animation-play-state:paused; }
 @media(prefers-reduced-motion:reduce) { .pet-reward-aura { animation:none !important; } }
 .pet-touch.pet-motion-reduced .pet-reward-aura { animation:none; }
+/* v3.76.1 圖卡式說明：步驟卡（pet-flow）與重點小標籤（pet-chips），取代整段文字 */
+.pet-flow { list-style:none; margin:12px 0; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(104px,1fr)); gap:14px; }
+.pet-flow li { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; text-align:center; gap:4px; padding:14px 8px 12px; border-radius:14px; background:#f1faf6; border:1px solid #c7e4da; min-width:0; }
+.pet-flow li:not(:last-child)::after { content:'›'; position:absolute; right:-12px; top:50%; transform:translateY(-50%); font-size:22px; font-weight:700; color:#94a3b8; line-height:1; z-index:1; }
+.pet-flow .pet-flow-icon { font-size:30px; line-height:1.15; }
+.pet-flow strong { font-size:16px; color:#0f766e; }
+.pet-flow small { font-size:13px; color:#475569; line-height:1.45; overflow-wrap:anywhere; }
+.pet-chips { list-style:none; margin:10px 0; padding:0; display:flex; flex-wrap:wrap; gap:8px; }
+.pet-chips li { display:inline-flex; align-items:center; gap:6px; padding:7px 12px; border-radius:999px; background:#f1f5f9; border:1px solid #e2e8f0; font-size:14px; line-height:1.4; color:#334155; }
+.pet-chips .pet-chip-icon { font-size:16px; }
+#pets-section .pet-guide-body.pet-guide-cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 28px; line-height:1.6; }
+.pet-guide-cards .pet-guide-panel:first-child { grid-column:1 / -1; }
+.pet-guide-cards .pet-guide-panel h3 { font-size:17px; margin:0 0 4px; }
+.pet-guide .pet-flow.pet-guide-path { grid-template-columns:repeat(auto-fit,minmax(96px,1fr)); margin:12px 0 6px; }
+.pet-guide .pet-flow.pet-guide-path li { gap:2px; }
+.pet-guide .pet-flow.pet-guide-path strong { font-size:20px; }
+.pet-guide-cards .pet-guide-sync { border-left:0; border-top:0; padding:0; }
+.pet-guide .pet-flow.pet-guide-sync-steps { padding:0; margin:12px 0; }
+.pet-guide .pet-flow.pet-guide-sync-steps li { padding:14px 8px 12px; background:#eff6ff; border-color:#bfdbfe; }
+.pet-guide .pet-flow.pet-guide-sync-steps strong { color:#1d4ed8; }
+.pet-quest-flow li { background:#fff7ed; border-color:#fed7aa; }
+.pet-quest-flow strong { color:#c2410c; }
+.pet-flow.pet-share-points { display:grid; flex-direction:initial; }
+.pet-flow.pet-share-points li { padding:12px 8px; line-height:1.4; }
+.pet-flow.pet-share-points li::before { content:none; }
+.pet-share-hidden li { background:#fef2f2; border-color:#fecaca; }
+.dark .pet-flow li { background:#1b3934; border-color:#2f5d55; }
+.dark .pet-flow strong { color:#6ee7b7; }
+.dark .pet-flow small { color:#cbd5e1; }
+.dark .pet-guide .pet-flow.pet-guide-sync-steps li { background:#1e2b45; border-color:#334e7a; }
+.dark .pet-guide .pet-flow.pet-guide-sync-steps strong { color:#93c5fd; }
+.dark .pet-quest-flow li { background:#3b2a1a; border-color:#7c4a1e; }
+.dark .pet-quest-flow strong { color:#fdba74; }
+.dark .pet-chips li { background:#1e293b; border-color:#334155; color:#e2e8f0; }
+.dark .pet-share-hidden li { background:#3b1d1d; border-color:#7f1d1d; }
+@media(max-width:760px) { #pets-section .pet-guide-body.pet-guide-cards { grid-template-columns:1fr; } }
+@media(max-width:480px) { .pet-flow { grid-template-columns:repeat(auto-fit,minmax(88px,1fr)); gap:10px; } .pet-flow li:not(:last-child)::after { display:none; } .pet-flow .pet-flow-icon { font-size:26px; } }

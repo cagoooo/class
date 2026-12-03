@@ -445,7 +445,11 @@
     }
     function startCard() {
         const card = el('section', undefined, 'pet-share-card pet-share-linkcard'), points = el('ul', undefined, 'pet-share-points');
-        for (const text of ['學生免登入、免安裝，用連結或 QR Code 就能打開', '加分、孵化或升級後，學生頁會自動更新', '學生只能觀看與互動，成長值仍由您在課堂發放']) points.append(el('li', text));
+        // v3.76.1：三步驟圖卡，取代一段一段的說明。
+        points.className = 'pet-flow pet-share-points';
+        for (const [icon, title, note] of [['🔗', '建立連結', '按下方按鈕'], ['📱', '傳給學生', '貼到群組或給 QR Code'], ['🏠', '在家就能看', '加分後自動更新']]) {
+            const li = el('li'); li.append(el('span', icon, 'pet-flow-icon'), el('strong', title), el('small', note)); points.append(li);
+        }
         const actions = el('div', undefined, 'pet-share-actions'), start = button('建立本班分享連結', () => create(draft), 'pet-primary');
         start.disabled = working || !verified;
         actions.append(start, button('預覽學生看到的畫面', preview));
@@ -457,14 +461,14 @@
         const share = current(), others = Object.entries(shares()).filter(([classId]) => classId !== cid());
         const summary = el('summary');
         summary.append(el('strong', '🔗 分享給學生：回家也能看寵物'), el('span', restoringLogin() ? '確認登入中' : !isTeacher() ? '登入後可用' : share ? '分享中' : '尚未分享', 'pet-share-state' + (share ? ' is-on' : '')));
-        const body = el('div', undefined, 'pet-share-body'), intro = el('p', '建立本班專屬連結，學生在家免登入就能看到全班的寵物、和寵物互動，並看見自己離下一次進化還差多少。');
+        const body = el('div', undefined, 'pet-share-body'), intro = el('p', '建立一個連結，學生在家免登入就能看全班寵物。', 'pet-share-intro');
         const ready = isTeacher() && index.uid === uid();
         statusNode = el('p', notice, 'pet-share-status'); statusNode.setAttribute('role', 'status'); statusNode.hidden = !notice;
         if (!ready) body.append(intro);
         if (restoringLogin()) {
             body.append(el('p', '正在確認您的 Google 登入狀態，稍候就會顯示分享設定…', 'pet-share-note'));
         } else if (!isTeacher()) {
-            body.append(el('p', authWaitExpired && rememberedGoogle() ? '目前無法確認您的 Google 登入狀態（可能離線）。恢復連線後這裡會自動更新，或重新登入一次。' : '分享連結需要老師的 Google 帳號，才能確保只有您能更新或停止本班的分享。', 'pet-share-note'));
+            body.append(el('p', authWaitExpired && rememberedGoogle() ? '目前無法確認您的 Google 登入狀態（可能離線）。恢復連線後這裡會自動更新，或重新登入一次。' : '登入 Google 後就能建立連結（只有您能更新或停止）。', 'pet-share-note'));
             if (window.GoogleAuthUI?.login) body.append(button('用 Google 帳號登入', async () => { await window.GoogleAuthUI.login(); window.ClassPets?.render?.(); }, 'pet-primary'));
         } else if (index.uid !== uid() && loadState !== 'error') {
             body.append(el('p', '正在讀取分享狀態…', 'pet-share-note'));
@@ -490,10 +494,11 @@
                 body.append(list);
             }
             const privacy = el('details', undefined, 'pet-share-privacy'); privacy.dataset.petKey = 'share-privacy';
-            privacy.append(el('summary', '學生頁會顯示什麼？'),
-                el('p', '會顯示：座號與姓名（依顯示設定）、寵物種類與等級、成長值、寵物暱稱、全班圖鑑、共同任務進度與收藏蛋。尚未孵化的蛋不會透露種類。'),
-                el('p', '不會顯示：班級分數、加扣分原因與紀錄、作業、聯絡簿及其他任何班級資料。學生頁只能觀看與互動，無法修改成長值或金幣。'),
-                el('p', '拿到連結的人都能開啟，請只傳給本班學生與家長；若連結外流，到「連結管理」重新產生連結即可讓舊連結失效。'));
+            const shown = el('ul', undefined, 'pet-chips pet-share-shown'), hidden = el('ul', undefined, 'pet-chips pet-share-hidden');
+            for (const text of ['姓名（依設定）', '寵物與等級', '成長值', '全班圖鑑', '共同任務']) { const li = el('li'); li.append(el('span', '✅', 'pet-chip-icon'), el('span', text)); shown.append(li); }
+            for (const text of ['分數', '加扣分紀錄', '作業、聯絡簿']) { const li = el('li'); li.append(el('span', '🚫', 'pet-chip-icon'), el('span', text)); hidden.append(li); }
+            privacy.append(el('summary', '學生頁會顯示什麼？'), el('p', '會看到', 'pet-share-label'), shown, el('p', '不會看到', 'pet-share-label'), hidden,
+                el('p', '連結外流時，到「連結管理」重新產生，舊連結就失效。', 'pet-share-note'));
             body.append(privacy);
             if (share) {
                 // 會讓連結失效的操作收在這裡，避免和日常按鈕擺在一起被誤觸。

@@ -1,7 +1,7 @@
 """班級寵物「左右轉動」素材：每種寵物每個階段渲染一圈不同角度（normal 表情）。
 
 在 Blender 背景模式執行（不需要 MCP）：
-  blender --factory-startup --background --gpu-backend opengl --python scripts/render-pet-turntable.py -- [--kinds cat,dog] [--stages baby,glory] [--frames 12] [--force]
+  blender --factory-startup --background --gpu-backend opengl --python scripts/render-pet-turntable.py -- [--kinds cat,dog] [--stages baby,glory] [--frames 24] [--force]
 
 建模沿用 build-pets.py＋evolve-pets.py＋color-pets.py＋refine-pets.py（和 render-pets-mcp.py --refined 相同組合），
 鏡頭與燈光固定不動，只把寵物整隻繞垂直軸轉，所以光影方向和原本的圖一致；第 0 格就是原本的正面 3/4 角度。
@@ -19,7 +19,7 @@ KINDS = ['cat','dog','rabbit','panda','fox','bear','penguin','owl','turtle','dra
 STAGES = ['baby','junior','grown','glory']
 kinds = [k for k in opt('--kinds').split(',') if k] or KINDS
 stages = [s for s in opt('--stages').split(',') if s] or STAGES
-frames = int(opt('--frames', '12'))
+frames = int(opt('--frames', '24'))
 force = '--force' in argv
 out = ROOT / 'art/pets/turntable'; out.mkdir(parents=True, exist_ok=True)
 
@@ -50,6 +50,7 @@ for kind in kinds:
             obj.parent = pivot
             obj.matrix_parent_inverse = pivot.matrix_world.inverted()
         for i, target in enumerate(targets):
+            if target.exists() and not force: continue  # 只補拍缺的角度（v3.76.1 從 12 格補成 24 格）
             pivot.rotation_euler = (0, 0, 2 * math.pi * i / frames)
             bpy.context.view_layer.update()
             scene.render.filepath = target.as_posix()

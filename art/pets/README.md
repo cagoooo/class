@@ -50,3 +50,5 @@ v3.71.0（2026-11-22）：新增第四階段「閃耀」（`glory`，Lv.8／成�
 - 前端：`appearance()` Lv.8 起回傳 glory、圖鑑多一格「閃耀・Lv.8」、Lv.8 升級提示「閃耀造型」、成長指南多一步、分享頁依 maxLevel ≥ 8 顯示閃耀造型；`PET_ART_REV` 改 3.71.0。
 
 v3.76.0（2026-12-03）：新增「左右轉動」素材。`scripts/render-pet-turntable.py` 在 Blender 背景模式（`blender --factory-startup --background --gpu-backend opengl --python ...`）直接建模，鏡頭燈光不動、寵物整隻繞垂直軸轉，30 種 × 4 階段各 12 角度（normal 表情，第 0 格等於原本正面圖），輸出到 `art/pets/turntable/`（不進版控）；`scripts/pack-pet-turntable.py` 每格縮成 360×405、合成 4320×405 長條圖到 `assets/pets/turntable/`。每階段約 15 秒、全套約 30 分鐘。改了建模或配色後要一起重渲，並改 `js/class-pets.js` 的 `PET_TURN_REV`。
+
+v3.76.1（2026-12-04）：轉動改成一圈 24 格（每格 15 度）讓拖曳更平滑。原本 12 格改編號為偶數格（i → 2i），`render-pet-turntable.py` 只補拍缺的格（已存在就跳過），預設 `--frames 24`；長條圖 8640×405，全套約 25 MB（單張約 210 KB，只在拖曳時下載）。
