@@ -40,6 +40,30 @@ let firebaseAuth = null;
 let firebaseDb = null;
 let currentUserId = null;
 let currentUserProfile = null; // { uid, displayName, email, photoURL, isAnonymous }
+let authStateReadyPromise = null;
+let anonymousSignInInFlight = null;
+let googleSignInInFlight = false;
+
+function syncUserState(user) {
+    if (user) {
+        currentUserId = user.uid;
+        currentUserProfile = {
+            uid: user.uid,
+            displayName: user.displayName || (user.isAnonymous ? '訪客' : '老師'),
+            email: user.email || '',
+            photoURL: user.photoURL || '',
+            isAnonymous: user.isAnonymous,
+        };
+    } else {
+        currentUserId = null;
+        currentUserProfile = null;
+    }
+}
+
+function waitForAuthReady() {
+    if (authStateReadyPromise) return authStateReadyPromise;
+    return Promise.resolve((firebaseAuth && firebaseAuth.currentUser) || null);
+}
 
 /**
  * 初始化 Firebase
@@ -62,10 +86,23 @@ async function initializeFirebase() {
         firebaseAuth = firebase.auth();
         firebaseDb = firebase.firestore();
         // v3.67.0 同一台電腦多位老師：Google 帳號一確定（含開頁時記住的登入），先確認這台的班級資料屬於誰，
-        // 不是這位老師的就收好、換成他自己的，切換完成前所有同步都會被 canWriteCloud 擋下
-        firebaseAuth.onAuthStateChanged((user) => {
-            if (user && !user.isAnonymous) window.AccountVault?.claim?.(user.uid);
-        });
+        // 不是這位老師的就收好、換成他自己的，切換完成前所有同步都會被 canWriteCloud 擋下。
+        // v3.75.7 同步記錄「初次認證還原完成」的 Promise：v3.75.4 拿掉 Firestore enablePersistence 等待後，
+        // 初始化變成同步返回，若立刻執行匿名登入備援會看到 currentUser 還是 null，進而呼叫
+        // firebaseAuth.signInAnonymously() 把瀏覽器裡記住的 Google 老師帳號整個覆蓋成匿名訪客。
+        if (!authStateReadyPromise) {
+            authStateReadyPromise = new Promise((resolve) => {
+                let settled = false;
+                firebaseAuth.onAuthStateChanged((user) => {
+                    syncUserState(user);
+                    if (user && !user.isAnonymous) window.AccountVault?.claim?.(user.uid);
+                    if (!settled) {
+                        settled = true;
+                        resolve(user || null);
+                    }
+                });
+            });
+        }
 
         // v3.75.4：改用 Firestore 預設記憶體快取，不再啟用 IndexedDB 多分頁離線持久化（enablePersistence）。
         // 班級小管家的離線資料全部存在 localStorage 與專屬還原／抽屜資料庫，且沒有任何即時監聽（onSnapshot），
@@ -143,6 +180,7 @@ async function signInWithGoogle() {
     if (stopLateSignInWatch) stopLateSignInWatch();
     const previousUser = firebaseAuth.currentUser;
     const previousUid = previousUser && !previousUser.isAnonymous ? previousUser.uid : null;
+    googleSignInInFlight = true;
     try {
         const provider = new firebase.auth.GoogleAuthProvider();
         provider.setCustomParameters({ prompt: 'select_account' });
@@ -160,6 +198,8 @@ async function signInWithGoogle() {
             lastSignInError = String(error && error.code || 'unknown');
         }
         return null;
+    } finally {
+        googleSignInInFlight = false;
     }
 }
 
@@ -183,41 +223,39 @@ async function signOutGoogle() {
 
 /**
  * 匿名登入（Fallback / 離線模式）
+ * v3.75.7：一律先等 Firebase Auth 從本機還原原本的登入狀態，確認真的沒有登入者才建立匿名帳號；
+ * 已經是 Google（或既有匿名）登入者就直接沿用，絕不呼叫 firebaseAuth.signInAnonymously() 覆寫身分。
  */
 async function signInAnonymously() {
-    try {
-        const currentUser = firebaseAuth.currentUser;
-        if (currentUser) {
-            currentUserId = currentUser.uid;
-            if (!currentUserProfile) {
-                currentUserProfile = {
-                    uid: currentUser.uid,
-                    displayName: currentUser.displayName || '訪客',
-                    email: currentUser.email || '',
-                    photoURL: currentUser.photoURL || '',
-                    isAnonymous: currentUser.isAnonymous,
-                };
+    if (!firebaseAuth) return null;
+    if (anonymousSignInInFlight) return anonymousSignInInFlight;
+    anonymousSignInInFlight = (async () => {
+        try {
+            const restoredUser = await waitForAuthReady();
+            const currentUser = firebaseAuth.currentUser || restoredUser;
+            if (currentUser) {
+                syncUserState(currentUser);
+                console.log('已登入用戶:', currentUserId);
+                return currentUserId;
             }
-            console.log('已登入用戶:', currentUserId);
-            return currentUserId;
-        }
+            // 老師正在操作 Google 登入或等候手機慢一步回傳時，不要插隊建立匿名帳號
+            if (googleSignInInFlight || stopLateSignInWatch) {
+                return currentUserId;
+            }
 
-        const userCredential = await firebaseAuth.signInAnonymously();
-        currentUserId = userCredential.user.uid;
-        currentUserProfile = {
-            uid: currentUserId,
-            displayName: '訪客',
-            email: '',
-            photoURL: '',
-            isAnonymous: true,
-        };
-        localStorage.setItem('firebaseUserId', currentUserId);
-        console.log('✅ 匿名登入成功:', currentUserId);
-        return currentUserId;
-    } catch (error) {
-        console.error('匿名登入失敗:', error);
-        return null;
-    }
+            const userCredential = await firebaseAuth.signInAnonymously();
+            syncUserState(userCredential.user);
+            localStorage.setItem('firebaseUserId', currentUserId);
+            console.log('✅ 匿名登入成功:', currentUserId);
+            return currentUserId;
+        } catch (error) {
+            console.error('匿名登入失敗:', error);
+            return null;
+        } finally {
+            anonymousSignInInFlight = null;
+        }
+    })();
+    return anonymousSignInInFlight;
 }
 
 /**
@@ -226,19 +264,10 @@ async function signInAnonymously() {
 function onAuthStateChanged(callback) {
     if (firebaseAuth) {
         firebaseAuth.onAuthStateChanged((user) => {
+            syncUserState(user);
             if (user) {
-                currentUserId = user.uid;
-                currentUserProfile = {
-                    uid: user.uid,
-                    displayName: user.displayName || (user.isAnonymous ? '訪客' : '老師'),
-                    email: user.email || '',
-                    photoURL: user.photoURL || '',
-                    isAnonymous: user.isAnonymous,
-                };
                 console.log('用戶狀態 - 已登入:', user.email || '匿名');
             } else {
-                currentUserId = null;
-                currentUserProfile = null;
                 console.log('用戶狀態 - 已登出');
             }
             if (callback) callback(user, currentUserProfile);
@@ -303,6 +332,7 @@ window.FirebaseConfig = {
     signInWithGoogle: signInWithGoogle,
     getLastSignInError: getLastSignInError,
     signOut: signOutGoogle,
+    waitForAuthReady: waitForAuthReady,
     onAuthStateChanged: onAuthStateChanged,
     getCurrentUserId: getCurrentUserId,
     getCurrentProfile: getCurrentUserProfile,

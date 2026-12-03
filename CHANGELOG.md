@@ -1,3 +1,11 @@
+## 2026-12-03 修正老師 Google 登入後重新載入被覆蓋成匿名訪客 v3.75.7
+
+- **Google 登入穩定性**：根治老師登入 Google 成功後，只要重新整理、切換班級、休眠喚醒重載或開啟第二個分頁，就反覆被踢回「未登入」並彈出登入視窗的無限循環問題。
+  - **根因**：`v3.75.4` 停用 Firestore `enablePersistence` 等待後，`FirebaseConfig.initialize()` 立刻同步返回；`firebase-sync.js` 緊接著呼叫 `FirebaseConfig.signIn()`（匿名登入備援）時，Firebase Auth 還沒從瀏覽器 `IndexedDB` 讀出原本記住的 Google 老師帳號（`firebaseAuth.currentUser` 暫時為 `null`），於是直接呼叫 `firebaseAuth.signInAnonymously()`。而 Firebase Auth 9.22.0 在既有登入者為非匿名帳號時，會新建匿名帳號並覆寫 `IndexedDB` 中的 Google 登入紀錄。
+  - **修法**：`js/firebase-config.js` 在初始化時記錄初次 `onAuthStateChanged` 還原 Promise（`waitForAuthReady()`）；`signInAnonymously()` 一律先等還原完成，確認真的沒有登入者（且沒有正在進行的 Google 登入流程）才建立匿名身分，並合併並發呼叫；已還原為 Google 或既有匿名帳號時直接沿用，絕不覆寫。
+- `critical-update.json` 最低版本調至 `3.75.7`，讓已停在 `v3.75.4`～`v3.75.6` 的老師瀏覽器在安全時機自動更新。
+- 新增 `scripts/test-auth-restore-v3757.cjs`（5 項）並納入 GitHub Actions 部署檢查，全專案 55 支測試全數通過；不修改共用 Firestore 規則或雲端函式。
+
 ## 2026-12-02 座位表設定缺欄位不再打不開 v3.75.6
 
 - **座位表**：存下來的座位表少了「誰坐哪裡」那一項（例如還原沒有座位表的舊備份、別台舊版資料只有行列數）時，打開座位表會停在「Cannot read properties of undefined (reading '0-0')」並推錯誤通知（12/02 17:38）。現在載入時缺什麼補什麼：行列數補成 6×6（並限制在 1～10）、座位配置補成空的，原本排好的座位照樣保留。
