@@ -110,10 +110,10 @@ if (originalInit) {
     };
 }
 
-// 監聽 Firebase 連線狀態
+// 監聽 Firebase 連線狀態（只有非匿名的 Google 老師帳號才顯示已連線）
 if (window.FirebaseConfig?.onAuthStateChanged) {
     window.FirebaseConfig.onAuthStateChanged((user) => {
-        updateCloudStatusUI(!!user);
+        updateCloudStatusUI(!!(user && !user.isAnonymous));
     });
 }
 

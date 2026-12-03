@@ -717,8 +717,9 @@
             setCurrentId(id);
             console.log(`[ClassProfiles] 切換至班級 ID: ${id}`);
 
-            // Reload
+            // Reload（v3.75.9：若已有下載好的新版 SW 在等，順手無痛套用再重載）
             window.LeaveSyncGuard?.allowInternalNavigation?.();
+            if (window.PWAInstaller?.activateWaitingIfReady?.()) return;
             location.reload();
         },
 

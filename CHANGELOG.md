@@ -1,3 +1,11 @@
+## 2026-12-03 四項登入與空間體驗優化：雲端備份認定、換班自動套用新版、空間明細與取消自動匿名登入 v3.75.9
+
+- **雲端備份認定（`js/data-safety-guard.js`）**：已登入 Google 且 7 天內有雲端同步成功（`lastSyncTime`）的老師，視同已有近期備份，不再跳出「目前尚無備份紀錄」藍卡干擾；未登入或超過 7 天沒同步的老師仍照常提醒。
+- **切換班級順手無痛更新（`js/pwa-install.js`、`js/class-profiles.js`）**：新增 `PWAInstaller.activateWaitingIfReady()`；切換班級本來就要重載畫面，若新版 Service Worker 已下載好在背景等候，重載前順手請它接管，不額外發網路請求、不打斷上課，換完班就自動跑最新版。
+- **本機空間明細與一鍵整理（`js/data-safety-guard.js`）**：新增 `analyzeStorage()`、`cleanSafeCache()` 與 `openStorageDetailModal()`，於「空間提醒卡片」與「資料備份」頁都提供「📊 查看空間明細」入口，清楚列出各班資料、可安全清理暫存、系統設定與同網域其他工具（唯讀顯示、絕不動用），並附「一鍵清理安全暫存」與「封存舊學期」捷徑；班級名稱皆經 HTML 跳脫防 XSS。
+- **取消未登入訪客自動匿名登入（`js/firebase-sync.js`、`js/firebase-ui.js`）**：開頁初始化改為只等原本已登入的 Google 帳號還原（`waitForAuthReady()`），不再呼叫匿名登入建立孤兒帳號，從根本杜絕匿名覆寫風險；未登入時雲端狀態如實顯示離線。
+- 新增 `scripts/test-ux-polish-v3759.cjs`（6 項）並納入 GitHub Actions 部署檢查，全專案 57 支測試全數通過。
+
 ## 2026-12-03 修正本機儲存空間提醒誤報、不再提醒失效與已登入文案 v3.75.8
 
 - **儲存空間提醒（`js/data-safety-guard.js`）**：針對已登入 Google 的老師在 Windows Chrome 用到約 5.4 MB 時，右下角「本機儲存空間快滿了」橫幅持續跳出、按「今天不再提醒／30 天內不用提醒我」也無效且仍提示「或登入雲端同步」的問題一次根治：

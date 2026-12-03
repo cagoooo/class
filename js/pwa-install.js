@@ -121,6 +121,19 @@
             return true;
         },
 
+        // v3.75.9：切換班級等「本來就會重載」的時機，若已有下載好等待接手的新版 SW，
+        // 順手請它接管再重載，不額外發網路請求、不打斷上課，換完班就自動跑最新版。
+        activateWaitingIfReady() {
+            try {
+                const reg = window.__pwaUpdateRegistration || window.__pwaRegistration;
+                if (reg && reg.waiting) {
+                    console.log('[PWA] 切換畫面時順手套用等待中的新版本');
+                    return this.activateWaitingWorker(reg.waiting);
+                }
+            } catch (error) { /* 略過，交給原本的 location.reload() */ }
+            return false;
+        },
+
         // 註冊 Service Worker
         async registerServiceWorker() {
             if (!('serviceWorker' in navigator)) {

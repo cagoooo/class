@@ -580,9 +580,13 @@ function exportAllData() {
 async function initFirebaseAndSync() {
     const initialized = await window.FirebaseConfig.initialize();
     if (!initialized) { console.error('Firebase 初始化失敗'); return false; }
-    const userId = await window.FirebaseConfig.signIn();
-    if (!userId) { console.error('登入失敗'); return false; }
-    updateCloudStatusUI(true);
+    // v3.75.9：只等瀏覽器還原原本已登入的 Google 帳號，不再為未登入訪客自動建立匿名帳號。
+    // 本站資料庫規則已禁止匿名寫入、寵物分享免登入直讀；停止自動匿名登入可從根本杜絕
+    // 「匿名登入覆寫 Google 身分」風險，也不會在 Firebase Auth 累積孤兒匿名帳號。
+    const user = window.FirebaseConfig.waitForAuthReady
+        ? await window.FirebaseConfig.waitForAuthReady()
+        : null;
+    updateCloudStatusUI(!!(user && !user.isAnonymous));
     return true;
 }
 
