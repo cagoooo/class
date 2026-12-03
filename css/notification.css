@@ -8,8 +8,8 @@
     position: fixed;
     top: 1rem;
     right: 1rem;
-    min-width: 300px;
-    max-width: 500px;
+    box-sizing: border-box;
+    width: min(500px, calc(100vw - 2rem));
     padding: 1rem 1.5rem;
     border-radius: 0.5rem;
     color: white;
@@ -50,6 +50,8 @@
 
 .notification-message {
     flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 /* === 載入指示器樣式 === */
