@@ -166,6 +166,79 @@
     }
 
     /**
+     * 一邊按過「分數歸零」、另一邊沒按（v3.76.2）：不能把兩邊的增減直接相加，否則歸零前的分數會活回來。
+     * 以歸零那邊的分數為準，另一邊只有「歸零之後」的加扣分才加上去；歸零之前的明細照樣保留（寵物成長與金幣不受影響）。
+     * 看不出來就擋下交給老師：兩邊都歸零、學期封存、另一邊的分數變化對不上明細、歸零後撤銷了歸零前的獎勵。
+     * 算好的分數同時寫進兩邊，後面的三方合併就不會再加一次（2026-12-05 睿老師兩台電腦）。
+     */
+    function settleReset(base, local, remote) {
+        const list = (src, k) => { const v = parse(k, src[k] ?? null); return Array.isArray(v) ? v.filter(isObject) : []; };
+        const baseHistory = list(base, 'pointsHistory');
+        const baseIds = new Set(baseHistory.map(x => String(x.id)));
+        const fresh = src => list(src, 'pointsHistory').filter(x => !baseIds.has(String(x.id)));
+        const localNew = fresh(local), remoteNew = fresh(remote);
+        const resetsIn = records => records.filter(x => x.type === 'reset');
+        const localResets = resetsIn(localNew), remoteResets = resetsIn(remoteNew);
+        if (!localResets.length && !remoteResets.length) return [local, remote];
+
+        const resetIsLocal = localResets.length > 0;
+        const [cleared, other, added] = resetIsLocal ? [local, remote, remoteNew] : [remote, local, localNew];
+        const resets = resetIsLocal ? localResets : remoteResets;
+        const kinds = [['students', 'points'], ['groups', 'score']];
+        const byId = items => new Map(items.map(x => [String(x.id), x]));
+        const num = v => Number(v) || 0;
+        const touched = kinds.some(([key, field]) => {
+            const before = byId(list(base, key));
+            return list(other, key).some(x => before.has(String(x.id)) && num(x[field]) !== num(before.get(String(x.id))[field]));
+        });
+        if (!touched) return [local, remote]; // 另一邊沒動分數，照一般規則就會採用歸零那邊
+
+        const fail = () => { throw blocked('students.points'); };
+        if ((localResets.length && remoteResets.length) || resets.some(x => x.archived)) fail();
+        const resetAt = Math.max(...resets.map(recordTime));
+        if (!Number.isFinite(resetAt)) fail();
+
+        const timeById = new Map([...baseHistory, ...added].map(x => [String(x.id), recordTime(x)]));
+        const otherGroups = list(other, 'groups');
+        const groupOf = r => (r.petGroupId != null && otherGroups.find(g => String(g.id) === String(r.petGroupId)))
+            || otherGroups.find(g => Array.isArray(g.members) && g.members.some(m => String(m?.id) === String(r.studentId)));
+        const all = { students: new Map(), groups: new Map() }, after = { students: new Map(), groups: new Map() };
+        const add = (map, id, points) => map.set(String(id), (map.get(String(id)) || 0) + points);
+        for (const r of added) {
+            const points = num(r.points);
+            if (!points) continue;
+            const time = recordTime(r);
+            if (r.studentId == null || !Number.isFinite(time)) fail();
+            const isAfter = time > resetAt;
+            if (isAfter && r.petReverses != null && !(timeById.get(String(r.petReverses)) > resetAt)) fail();
+            const group = groupOf(r);
+            add(all.students, r.studentId, points);
+            if (group) add(all.groups, group.id, points);
+            if (!isAfter) continue;
+            add(after.students, r.studentId, points);
+            if (group) add(after.groups, group.id, points);
+        }
+
+        const out = [{ ...cleared }, { ...other }];
+        for (const [key, field] of kinds) {
+            const before = byId(list(base, key));
+            const mine = parse(key, cleared[key] ?? null), theirs = parse(key, other[key] ?? null);
+            if (!Array.isArray(mine) || !Array.isArray(theirs)) continue;
+            const theirsById = byId(theirs.filter(isObject));
+            for (const item of mine) {
+                const id = String(item?.id), twin = theirsById.get(id);
+                if (!twin || !before.has(id)) continue;
+                // 另一邊的分數變化要能完全用它新增的明細解釋，否則分不出是歸零前還是歸零後調的
+                if (num(twin[field]) - num(before.get(id)[field]) !== (all[key].get(id) || 0)) fail();
+                item[field] = twin[field] = num(item[field]) + (after[key].get(id) || 0);
+            }
+            out[0][key] = JSON.stringify(mine);
+            out[1][key] = JSON.stringify(theirs);
+        }
+        return resetIsLocal ? out : [out[1], out[0]];
+    }
+
+    /**
      * @param {Object<string, string|null>} base 上次共同版本（各鍵原始字串）
      * @param {Object<string, string|null>} local 本機
      * @param {Object<string, string|null>} remote 雲端
@@ -176,6 +249,7 @@
     function mergeValues(base, local, remote, keys, deviceKeys = []) {
         const values = {};
         try {
+            if (keys.includes('students') && keys.includes('pointsHistory')) [local, remote] = settleReset(base, local, remote);
             for (const key of keys) {
                 const b = base[key] ?? null, l = local[key] ?? null, r = remote[key] ?? null;
                 if (deviceKeys.includes(key) || l === r || b === r) values[key] = l;

@@ -199,4 +199,31 @@ test('潔牙勾選表：日期較新的一邊勝出；同一天把兩邊勾的�
     assert.equal(one(d('2026/11/10', [1]), '壞掉', d('2026/11/25', [2])), d('2026/11/25', [2]));
     assert.equal(one(d('2026/11/10', [1]), '壞掉', null), '壞掉', '兩邊都看不懂：保留這台的，不擋合併');
 });
+// v3.76.2 一邊分數歸零、另一邊沒歸零
+{
+    const k = ['students', 'groups', 'pointsHistory'];
+    const T = 1796000000000;
+    const rec = (n, points, extra) => ({ id: T + n, createdAtMs: T + n, studentId: 1, points, ...extra });
+    const marker = (n, extra) => ({ id: T + n, createdAtMs: T + n, type: 'reset', studentId: null, points: 0, ...extra });
+    const cls = (points, score, history) => ({
+        students: JSON.stringify([{ id: 1, points }]),
+        groups: JSON.stringify([{ id: 7, score, members: [{ id: 1 }] }]),
+        pointsHistory: JSON.stringify(history),
+    });
+    const base = cls(20, 20, [rec(1, 20)]);
+    const cleared = cls(3, 3, [rec(40, 3), marker(30), rec(1, 20)]);
+    const stale = cls(120, 120, [rec(10, 100), rec(1, 20)]);
+    const read = res => [JSON.parse(res.values.students)[0].points, JSON.parse(res.values.groups)[0].score, JSON.parse(res.values.pointsHistory).map(r => r.id - T)];
+    const expected = JSON.stringify([3, 3, [40, 30, 10, 1]]);
+    assert.equal(JSON.stringify(read(mergeValues(base, stale, cleared, k))), expected); passed++; // 歸零在雲端
+    assert.equal(JSON.stringify(read(mergeValues(base, cleared, stale, k))), expected); passed++; // 歸零在本機
+    const later = cls(25, 25, [rec(50, 5), rec(1, 20)]);
+    assert.equal(JSON.stringify(read(mergeValues(base, later, cleared, k)).slice(0, 2)), '[8,8]'); passed++; // 歸零後的加分照算
+    const stops = (l, r) => { const res = mergeValues(base, l, r, k); assert.equal(res.ok, false); assert.equal(res.path, 'students.points'); passed++; };
+    stops(cls(99, 20, [rec(1, 20)]), cleared); // 分數變化對不上明細
+    stops(stale, cls(3, 3, [rec(40, 3), marker(30, { archived: true })])); // 學期封存
+    stops(cls(4, 4, [rec(60, 4), marker(55), rec(1, 20)]), cleared); // 兩邊都歸零
+    stops(cls(0, 0, [rec(50, -20, { petReverses: T + 1 }), rec(1, 20)]), cleared); // 歸零後撤銷歸零前的獎勵
+}
+
 console.log(`${passed} cloud-merge checks passed`);
