@@ -52,6 +52,7 @@ const { redactEventData, redactLegacyStudentNames } = require('./privacy-redact'
 const { defangLinks, neutralizeMarkup } = require('./chat-safe');
 const { dumpTree, buildDump, verifyDump } = require('./purge-backup');
 const { KEEP_DAYS, groupSnapshotParts, planClassPrune } = require('./snapshot-prune');
+const { backupCollectionIds } = require('./backup-collections');
 
 admin.initializeApp();
 
@@ -906,8 +907,8 @@ exports.dailyUsageDigest = onSchedule(
  * 前置作業（已於 2026-09-03 完成，重建專案時要重做）：
  *   1. 建桶：gcloud storage buckets create gs://class-4719f-firestore-backups
  *              --location=asia-east1 --uniform-bucket-level-access
- *   2. 生命週期（2026-11-25 起分兩條）：firestore_backups/ 每日備份 30 天自動刪除（避免儲存費無限累積）；
- *      deleted_leftovers/ 刪除班級前留的備份保留 365 天（以前同一條 30 天規則也會刪到它）
+ *   2. 生命週期（2026-12-10 起）：firestore_backups/ 每日備份 14 天自動刪除（避免儲存費無限累積）；
+ *      deleted_leftovers/ 刪除班級前留的備份保留 365 天
  *   3. 授權服務帳號 528903484088-compute@developer.gserviceaccount.com：
  *      - 專案層：roles/datastore.importExportAdmin
  *      - 備份桶：roles/storage.objectAdmin
@@ -958,10 +959,17 @@ exports.scheduledFirestoreExport = onSchedule(
       }
 
       logger.info(`[Backup] 開始自動備份 Firestore，匯出至: ${outputUriPrefix}`);
+      // 只匯出清單上的集合（不含使用紀錄）。讀不到最上層清單時，照固定清單備份，不讓備份停掉。
+      let rootIds = [];
+      try {
+        rootIds = (await admin.firestore().listCollections()).map((c) => c.id);
+      } catch (e) {
+        logger.warn('[Backup] 讀不到最上層集合清單，改用固定清單', e);
+      }
       const [operation] = await client.exportDocuments({
         name: databaseName,
         outputUriPrefix: outputUriPrefix,
-        collectionIds: [] // 留空代表匯出所有 collections
+        collectionIds: backupCollectionIds(rootIds),
       });
       logger.info(`[Backup] 匯出作業已啟動: ${operation.name}`);
 

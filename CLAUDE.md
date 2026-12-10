@@ -50,6 +50,10 @@
 - 兩站都在 `cagoooo.github.io` 這個網域。新增 localStorage 名稱、IndexedDB、Service Worker 快取時，**名稱要帶本站前綴**（例如 `class-manager-`、`ClassManagerDB`），清除時只清自己前綴的，不要 `localStorage.clear()`、不要刪別人的資料庫。
 - 不要把本站的 Firebase app 名稱改掉或改成 `akailao`。
 
+### 5. 每日備份是列名單匯出
+
+2026-12-10 起 `scheduledFirestoreExport` 只匯出 `functions/backup-collections.js` 列出的集合名稱（不含使用紀錄）。**本站或剛好學新增任何子集合名稱時，一定要加進清單**，否則不會被備份。改完跑 `node scripts/test-backup-collections.cjs`，並點名部署 `functions:scheduledFirestoreExport`。
+
 ## 其他
 
 - 回覆與 commit 訊息用繁體中文（前綴 `fix:`／`feat:` 可保留英文）。

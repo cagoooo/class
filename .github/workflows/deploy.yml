@@ -66,6 +66,7 @@ jobs:
           node scripts/test-storage-banner-v3758.cjs
           node scripts/test-ux-polish-v3759.cjs
           node scripts/test-pet-turntable.cjs
+          node scripts/test-backup-collections.cjs
 
       - name: Inject Secrets 💉
         run: python .github/inject.py
