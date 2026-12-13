@@ -4,7 +4,9 @@
  *
  * - 只在老師有設定網址時才載入 YouTube 播放器，沒用這功能的老師完全不多下載。
  * - 計時狀態透過 classnew.html 的 window.getTimerState() 讀（timerRunning 是 let，不在 window 上）。
- * - 設定存在這台電腦的 timerBgmSettings（跟著老師帳號的抽屜走，不上雲端）。
+ * - 設定存在這台電腦的 timerBgmSettings，登入 Google 的老師另外同步一份到雲端（v3.76.4）：
+ *   換一台電腦登入，網址、「計時時自動播放」開關、最近使用清單都會自己帶過來，不必再找一次那首歌。
+ *   音量不同步（每間教室的喇叭大小不一樣）。位置 users/{uid}/_meta/timerBgm，現有規則本來就只有本人讀寫。
  */
 (function () {
     'use strict';
@@ -33,11 +35,135 @@
     function load() {
         try {
             const s = JSON.parse(localStorage.getItem(KEY) || 'null') || {};
-            return { url: s.url || '', enabled: s.enabled !== false, volume: Number.isFinite(s.volume) ? Math.min(100, Math.max(0, s.volume)) : 60, recent: Array.isArray(s.recent) ? s.recent.slice(0, RECENT_MAX) : [] };
-        } catch { return { url: '', enabled: true, volume: 60, recent: [] }; }
+            return {
+                url: s.url || '', enabled: s.enabled !== false,
+                volume: Number.isFinite(s.volume) ? Math.min(100, Math.max(0, s.volume)) : 60,
+                recent: Array.isArray(s.recent) ? s.recent.slice(0, RECENT_MAX) : [],
+                updatedAt: Number.isFinite(s.updatedAt) ? s.updatedAt : 0,
+                owner: typeof s.owner === 'string' ? s.owner : ''
+            };
+        } catch { return { url: '', enabled: true, volume: 60, recent: [], updatedAt: 0, owner: '' }; }
     }
     let settings = load();
     function save() { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* 空間不足時只影響下次記憶 */ } }
+
+    // ── 跟著老師帳號的雲端同步（v3.76.4）──
+    // 衝突規則：網址與開關以「老師最後一次自己改的時間」（updatedAt）較新者為準；最近使用清單兩邊取聯集。
+    // 這台電腦若留著另一位老師的設定（owner 不是現在登入的人），先清掉再換成這位老師自己的。
+    const CLOUD_MIN_GAP = 10 * 60 * 1000, PUSH_DELAY = 600, CLOUD_TIMEOUT = 15000;
+    let pushTimer = null, pushFull = false, pulling = null, lastPull = 0;
+    const fb = () => window.FirebaseConfig;
+    function signedUid() { try { return fb()?.canWriteCloud?.() ? (fb().getCurrentUserId() || '') : ''; } catch { return ''; } }
+    function cloudRef() {
+        const uid = signedUid(), db = uid && fb().getDb?.();
+        return db ? db.collection('users').doc(uid).collection('_meta').doc('timerBgm') : null;
+    }
+    function within(promise, ms) {
+        let timer;
+        const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error('連線逾時'), { code: 'timeout' })), ms); });
+        return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+    }
+    /** 雲端來的清單一律當成不可信：網址必須是 YouTube、標題只留文字，數量也限制。 */
+    function cleanRecent(list) {
+        if (!Array.isArray(list)) return [];
+        return list.filter(r => r && typeof r.url === 'string' && typeof r.title === 'string' && r.url.length <= 300 && parseYouTube(r.url))
+            .map(r => ({ url: r.url.trim(), title: r.title.slice(0, 120) })).slice(0, RECENT_MAX);
+    }
+    function mergeRecent(first, second) {
+        const seen = new Set(), out = [];
+        for (const r of [...first, ...second]) { if (!seen.has(r.url)) { seen.add(r.url); out.push(r); } }
+        return out.slice(0, RECENT_MAX);
+    }
+    const urlsOf = list => list.map(r => r.url).join('\n');
+    /** 老師自己改了網址或開關：記下時間、（有登入就）稍後同步上去。 */
+    function touch() {
+        const uid = signedUid();
+        if (uid && settings.owner && settings.owner !== uid) settings.recent = [];   // 這台留著別人的最近清單，不帶進這位老師的雲端
+        if (uid) settings.owner = uid;
+        settings.updatedAt = Date.now();
+        save();
+        if (uid) queuePush(true);
+    }
+    function queuePush(full) {
+        pushFull = pushFull || !!full;
+        clearTimeout(pushTimer);
+        pushTimer = setTimeout(() => { const f = pushFull; pushFull = false; pushNow(f); }, PUSH_DELAY);
+    }
+    /** full：連網址、開關一起寫；否則只更新最近使用清單（不碰網址，避免用舊畫面蓋掉別台剛改的歌）。 */
+    async function pushNow(full) {
+        clearTimeout(pushTimer); pushTimer = null;
+        const ref = cloudRef(), uid = signedUid();
+        if (!ref || (settings.owner && settings.owner !== uid)) return false;
+        const data = { recent: settings.recent.slice(0, RECENT_MAX) };
+        if (full) {
+            if (!settings.updatedAt) { settings.updatedAt = Date.now(); save(); }   // 升級前就設好的舊設定：以第一次上傳的時間為準
+            Object.assign(data, { url: settings.url, enabled: settings.enabled, updatedAt: settings.updatedAt });
+        }
+        try {
+            await within(ref.set(data, { merge: true }), CLOUD_TIMEOUT);
+            if (!settings.owner) { settings.owner = uid; save(); }
+            return true;
+        } catch (error) { console.warn('[TimerBgm] 背景音樂上傳雲端失敗，下次開計時器會再試', error?.code || error); return false; }
+    }
+    /** 把雲端與這台的設定對齊。回傳要補上傳哪一種：'full'、'recent' 或 null。 */
+    function reconcile(uid, remote) {
+        const remoteUrl = remote && typeof remote.url === 'string' ? remote.url.trim() : null;
+        const remoteOk = remoteUrl !== null && (remoteUrl === '' || !!parseYouTube(remoteUrl));
+        const remoteAt = remoteOk && Number.isFinite(remote.updatedAt) ? remote.updatedAt : 0;
+        const remoteRecent = cleanRecent(remote?.recent);
+        const before = { url: settings.url, enabled: settings.enabled, recent: urlsOf(settings.recent) };
+        if (settings.owner && settings.owner !== uid) {
+            settings = { url: '', enabled: true, volume: settings.volume, recent: [], updatedAt: 0, owner: uid };
+        }
+        const merged = mergeRecent(remoteRecent, settings.recent);
+        let push = null;
+        if (!remoteOk) {
+            // 雲端還沒有：這台有設定就當第一份傳上去（只有最近清單的話只傳清單，不宣告「網址是空的」）
+            settings.recent = merged;
+            push = settings.url ? 'full' : (merged.length ? 'recent' : null);
+        } else if (remoteAt > settings.updatedAt) {
+            settings.url = remoteUrl; settings.enabled = remote.enabled !== false; settings.updatedAt = remoteAt;
+            settings.recent = merged;
+            if (urlsOf(merged) !== urlsOf(remoteRecent)) push = 'recent';
+        } else if (remoteAt < settings.updatedAt) {
+            settings.recent = merged; push = 'full';
+        } else {
+            settings.recent = merged;
+            if (urlsOf(merged) !== urlsOf(remoteRecent)) push = 'recent';
+        }
+        settings.owner = uid;
+        save();
+        const urlChanged = settings.url !== before.url;
+        if (urlChanged || settings.enabled !== before.enabled || urlsOf(settings.recent) !== before.recent) refreshUi(urlChanged);
+        if (urlChanged && settings.url) setStatus('已從你的 Google 帳號帶入背景音樂設定');
+        return push;
+    }
+    /** 讀雲端一次並對齊；計時中不換歌（等下次）。force 略過「10 分鐘內不重讀」。 */
+    function pull(force) {
+        if (pulling) return pulling;
+        if (!force && Date.now() - lastPull < CLOUD_MIN_GAP) return Promise.resolve(false);
+        const ref = cloudRef(), uid = signedUid();
+        if (!ref || running()) return Promise.resolve(false);
+        pulling = (async () => {
+            try {
+                const snap = await within(ref.get({ source: 'server' }), CLOUD_TIMEOUT);
+                if (signedUid() !== uid || running()) return false;      // 讀的時候換了帳號、或老師剛好開始計時
+                lastPull = Date.now();
+                const push = reconcile(uid, snap.exists ? snap.data() : null);
+                if (push) await pushNow(push === 'full');
+                return true;
+            } catch (error) { console.warn('[TimerBgm] 讀取雲端背景音樂設定失敗', error?.code || error); return false; }
+            finally { pulling = null; }
+        })();
+        return pulling;
+    }
+    // Firebase 在頁面載入約半秒後才初始化、再還原上次的 Google 登入：等它就緒再掛監聽（做法同 pet-share.js）。
+    function watchAuth(attempt = 0) {
+        const config = fb();
+        if (!config?.onAuthStateChanged) return;
+        if (!config.getDb?.()) { if (attempt < 150) setTimeout(() => watchAuth(attempt + 1), 400); return; }
+        config.onAuthStateChanged(() => { pull(true); });
+    }
 
     // ── YouTube 播放器 ──
     let apiPromise = null, player = null, playerKey = '', ready = false, pendingPlay = false, playing = false, lastError = '';
@@ -129,8 +255,10 @@
         try {
             const title = player?.getVideoData?.()?.title;
             if (!title || !settings.url) return;
+            const before = JSON.stringify(settings.recent);
             settings.recent = [{ url: settings.url, title }, ...settings.recent.filter(r => r.url !== settings.url)].slice(0, RECENT_MAX);
             save(); renderRecent();
+            if (before !== JSON.stringify(settings.recent) && signedUid()) queuePush(false);
             const name = document.getElementById('timerBgmTitle');
             if (name) name.textContent = '🎵 ' + title;
         } catch { /* 取不到標題不影響播放 */ }
@@ -241,7 +369,7 @@
         if (url && !parsed) { setStatus('看不懂這個網址，請貼上 YouTube 影片或播放清單的網址', true); return; }
         settings.url = parsed ? url.trim() : '';
         lastError = '';
-        save();
+        touch();
         document.getElementById('timerBgmTitle')?.replaceChildren();
         document.getElementById('timerBgmPlayerBox')?.toggleAttribute('hidden', !parsed);
         renderButtons(); renderRecent();
@@ -249,6 +377,23 @@
         ensurePlayer();
         // 計時中換歌：直接接著播
         if (settings.enabled && running()) play();
+    }
+
+    /** 雲端帶來新設定後更新畫面；換了歌就換播放器（計時器頁面沒開著的話，打開時才載入）。 */
+    function refreshUi(urlChanged) {
+        const input = document.getElementById('timerBgmUrl'), enabled = document.getElementById('timerBgmEnabled');
+        if (input) input.value = settings.url;
+        if (enabled) enabled.checked = settings.enabled;
+        const parsed = parseYouTube(settings.url);
+        document.getElementById('timerBgmPlayerBox')?.toggleAttribute('hidden', !parsed);
+        renderButtons(); renderRecent();
+        if (!urlChanged) return;
+        lastError = '';
+        document.getElementById('timerBgmTitle')?.replaceChildren();
+        destroyPlayer();
+        if (!parsed) { setStatus('貼上 YouTube 網址，計時的時候就有背景音樂'); return; }
+        const section = document.getElementById('timer-section');
+        if (section && !section.classList.contains('hidden')) ensurePlayer();
     }
 
     function buildCard() {
@@ -276,7 +421,7 @@
             </div>
             <div id="timerBgmRecent" class="timer-bgm-recent" hidden></div>
             <p id="timerBgmStatus" class="timer-bgm-status" role="status" aria-live="polite"></p>
-            <p class="timer-bgm-hint">按「開始」播放、「停止」暫停，倒數最後 5 秒慢慢變小聲，時間到就停；單一影片播完會從頭再放。</p>`;
+            <p class="timer-bgm-hint">按「開始」播放、「停止」暫停，倒數最後 5 秒慢慢變小聲，時間到就停；單一影片播完會從頭再放。登入 Google 後，網址與開關會跟著帳號存到雲端，換電腦登入就在（音量依各台電腦自己調）。</p>`;
         anchor.insertAdjacentElement('afterend', card);
 
         const display = document.getElementById('timerProgress')?.parentElement;
@@ -294,7 +439,7 @@
         url.addEventListener('paste', () => setTimeout(() => { if (parseYouTube(url.value)) applyUrl(url.value); }, 0));
         card.querySelector('#timerBgmClear').addEventListener('click', () => applyUrl(''));
         enabled.addEventListener('change', () => {
-            settings.enabled = enabled.checked; save();
+            settings.enabled = enabled.checked; touch();
             if (!settings.enabled) pause(); else if (running()) play();
             setStatus(settings.enabled ? '計時時會自動播放' : '已關閉自動播放（仍可按試聽）');
         });
@@ -316,7 +461,11 @@
     function whenTimerVisible() {
         const section = document.getElementById('timer-section');
         if (!section) return;
-        const check = () => { if (!section.classList.contains('hidden') && parseYouTube(settings.url) && !player) ensurePlayer(); };
+        const check = () => {
+            if (section.classList.contains('hidden')) return;
+            pull(false);
+            if (parseYouTube(settings.url) && !player) ensurePlayer();
+        };
         new MutationObserver(check).observe(section, { attributes: true, attributeFilter: ['class'] });
         check();
     }
@@ -368,10 +517,11 @@
         injectStyles();
         if (!buildCard()) return;
         whenTimerVisible();
+        watchAuth();
         setInterval(tick, 500);
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 
-    window.TimerBgm = { parseYouTube };
+    window.TimerBgm = { parseYouTube, syncNow: () => pull(true), flush: async () => { if (!pushTimer) return false; const f = pushFull; pushFull = false; return pushNow(f); } };
 })();
