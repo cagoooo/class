@@ -507,7 +507,7 @@
                 sharedAudio = sharedAudio || new Ctx();
                 ctx = sharedAudio;
             }
-            if (ctx.state === 'suspended') ctx.resume();
+            if (ctx.state === 'suspended') Promise.resolve(ctx.resume()).catch(() => { /* 音訊裝置忙碌：這次不出聲 */ });
             const now = ctx.currentTime;
             [[880, 0], [1100, 0.22]].forEach(([freq, at]) => {
                 const osc = ctx.createOscillator();

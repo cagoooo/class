@@ -831,7 +831,7 @@
             }
             const ctx = new Ctx();
             if (ctx.state === 'suspended') { try { await ctx.resume(); } catch (e) { /* 部分瀏覽器要等下次點擊 */ } }
-            if (ctx.state === 'suspended') document.addEventListener('pointerdown', () => { try { ctx.resume(); } catch (e) { /* ignore */ } }, { once: true });
+            if (ctx.state === 'suspended') document.addEventListener('pointerdown', () => { try { Promise.resolve(ctx.resume()).catch(() => { /* ignore */ }); } catch (e) { /* ignore */ } }, { once: true });
             const src = ctx.createMediaStreamSource(stream);
             const an = ctx.createAnalyser();
             an.fftSize = 2048;

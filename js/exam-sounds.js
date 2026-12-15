@@ -35,7 +35,7 @@
         /** 在老師按按鈕的當下先把聲音打開（瀏覽器規定要有點擊才能出聲）。 */
         unlock() {
             const ctx = this._getCtx();
-            if (ctx && ctx.state === 'suspended') { try { ctx.resume(); } catch (e) { /* 等下一次點擊 */ } }
+            if (ctx && ctx.state === 'suspended') { try { Promise.resolve(ctx.resume()).catch(function () { /* 等下一次點擊 */ }); } catch (e) { /* 等下一次點擊 */ } }
         },
 
         // =============================================
@@ -45,7 +45,8 @@
         _getCtx() {
             if (this._ctx && this._ctx.state !== 'closed') {
                 if (this._ctx.state === 'suspended') {
-                    this._ctx.resume();
+                    // resume() 回傳 Promise，裝置忙碌時會被拒絕，要接住避免未處理錯誤
+                    try { Promise.resolve(this._ctx.resume()).catch(function () { /* 下次再試 */ }); } catch (e) { /* ignore */ }
                 }
                 return this._ctx;
             }

@@ -228,6 +228,21 @@ assert.equal(context.ErrorHandler.getHistory().length, 1, '經過本站程式的
 context.ErrorHandler.clearHistory();
 console.log('PASS reCAPTCHA 背景逾時不產生 webhook 錯誤，經過本站程式的照常通報');
 
+// 2026-12-15 10:30 Mac Safari 點數頁：音訊裝置忙碌，AudioContext.resume() 被拒絕
+let audioDevPrevented = false;
+listeners.get('unhandledrejection')({
+    reason: makeErr('Failed to start the audio device', ''),
+    preventDefault() { audioDevPrevented = true; }
+});
+assert.equal(context.ErrorHandler.getHistory().length, 0, '音訊裝置忙碌不得送出錯誤 webhook');
+listeners.get('unhandledrejection')({
+    reason: makeErr('Failed to start the audio device and then some other real failure', ''),
+    preventDefault() {}
+});
+assert.equal(context.ErrorHandler.getHistory().length, 1, '只忽略這句固定訊息，其他類似文字仍通報');
+context.ErrorHandler.clearHistory();
+console.log('PASS 音訊裝置忙碌不產生 webhook 錯誤');
+
 context.ErrorHandler.handle(new Error('真正的資料寫入失敗'), 'STORAGE', 'students/save');
 assert.equal(context.ErrorHandler.getHistory().length, 1, '真正錯誤仍應保留紀錄');
 console.log('PASS 真正資料錯誤仍保留紀錄');

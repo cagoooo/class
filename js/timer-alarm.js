@@ -88,7 +88,7 @@
                 if (!Ctx) return null;
                 audioCtx = new Ctx();
             }
-            if (audioCtx.state === 'suspended') audioCtx.resume();
+            if (audioCtx.state === 'suspended') Promise.resolve(audioCtx.resume()).catch(function () { /* 音訊裝置忙碌：下次再試 */ });
         } catch (e) { return null; }
         return audioCtx;
     }

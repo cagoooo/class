@@ -1,3 +1,9 @@
+## 2026-12-15 聲音裝置忙碌不再誤報錯誤 v3.76.5
+
+- **接住「Failed to start the audio device」（`classnew.html`、`js/timer-alarm.js`、`js/pomodoro.js`、`js/exam-sounds.js`、`js/quiet-challenge.js`）**：Mac Safari 在音訊裝置忙碌（藍牙耳機切換、別的程式占用喇叭）時，叫醒聲音的 `resume()` 會被瀏覽器拒絕；原本只用 `try/catch` 包，接不到這種非同步拒絕，變成「未處理錯誤」推一張 Google Chat 誤報卡（2026-12-15 10:30，點數頁）。現在所有 `resume()` 都接住拒絕，只影響那一次沒有聲音，下次操作會自動再試。
+- **錯誤處理器補一道防線（`js/error-handler.js`）**：這句固定訊息視為良性環境錯誤，不再推通知；其他類似文字仍照常通報。
+- 新增 `scripts/test-audio-resume-caught.cjs`（掃描所有 `resume()` 呼叫是否接住拒絕）與錯誤處理器測試案例，並納入 GitHub Actions 部署檢查。
+
 ## 2026-12-14 計時背景音樂跟著 Google 帳號走，換電腦不用再找那首歌 v3.76.4
 
 - **計時器的 YouTube 背景音樂網址同步到雲端（`js/timer-bgm.js`）**：以前網址只存在這台電腦的瀏覽器，換一台電腦就得重新貼一次。現在登入 Google 的老師，網址、「計時時自動播放」開關、最近使用清單會存到自己帳號底下（`users/{uid}/_meta/timerBgm`，現有資料庫規則本來就只有本人讀寫，不用改規則），換電腦登入、打開計時器就自動帶回來，帶回來時不會自己開始播。

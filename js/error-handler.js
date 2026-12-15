@@ -537,7 +537,11 @@ const ErrorHandler = (function () {
                 /connection to indexed database server lost/i,
                 /without an in-progress transaction/i,
                 /attempt to get records from database/i,
-                /Java object is gone/i
+                /Java object is gone/i,
+                // Safari 在音訊裝置忙碌（藍牙耳機切換、別的程式占用喇叭）時，
+                // AudioContext.resume() 會被拒絕為「Failed to start the audio device」。
+                // 只代表這一次沒聲音，下次操作會自動再試；2026-12-15 Mac Safari 點數頁誤報過一次。
+                /^Failed to start the audio device\.?$/i
             ];
             const shouldIgnore = ignorePatterns.some(pattern => pattern.test(errorObj.message));
             if (shouldIgnore) {
