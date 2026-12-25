@@ -919,8 +919,8 @@ exports.dailyUsageDigest = onSchedule(
  * 前置作業（已於 2026-09-03 完成，重建專案時要重做）：
  *   1. 建桶：gcloud storage buckets create gs://class-4719f-firestore-backups
  *              --location=asia-east1 --uniform-bucket-level-access
- *   2. 生命週期（2026-12-10 起）：firestore_backups/ 每日備份 14 天自動刪除（避免儲存費無限累積）；
- *      deleted_leftovers/ 刪除班級前留的備份保留 365 天
+ *   2. 生命週期（2026-12-25 起）：firestore_backups/ 每日備份 7 天自動刪除（控管儲存費）；
+ *      deleted_leftovers/ 刪除班級前留的備份維持保留 365 天
  *   3. 授權服務帳號 528903484088-compute@developer.gserviceaccount.com：
  *      - 專案層：roles/datastore.importExportAdmin
  *      - 備份桶：roles/storage.objectAdmin
@@ -1071,14 +1071,14 @@ const SNAPSHOT_PRUNE_STATUS_PATH = { col: '_systemStatus', doc: 'lastSnapshotPru
 const MAX_PRUNE_PARTS_PER_RUN = 5000;
 
 /**
- * 🧹 同步快照定期清理 (pruneSyncSnapshots)：每天 05:30（台北）刪掉「被新版取代超過兩週」的舊快照。
+ * 🧹 同步快照定期清理 (pruneSyncSnapshots)：每天 05:30（台北）刪掉「被新版取代超過一週」的舊快照。
  *
  * 每次上傳都會多一份完整快照、舊的從不刪，資料庫與每日備份因此天天長大
  * （2026-09-22 備份 9.5 MB → 10-07 155 MB）。保留規則見 snapshot-prune.js：
  * 目前版本與上一版本永遠保留，版本資訊不完整的班級整班跳過。
  *
  * ⚠️ 安全閘：當天 04:00 的備份必須成功才清，否則整天不動。排在備份之後，
- *    所以今天刪掉的快照，今天清晨的備份裡一定有（備份桶保留 30 天）。
+ *    所以今天刪掉的快照，今天清晨的備份裡一定有（備份桶保留 7 天）。
  */
 exports.pruneSyncSnapshots = onSchedule(
   {
