@@ -51,8 +51,8 @@ const fakes = {
     'firebase-admin': fakeAdmin,
     'firebase-functions/v2/https': { onCall: (opts, handler) => ({ run: handler, opts }), HttpsError },
     'firebase-functions/v2/scheduler': { onSchedule: (opts, handler) => ({ run: handler, opts }) },
-    'firebase-functions/params': { defineSecret: (name) => ({ value: () => process.env[name] || '' }) },
-    'firebase-functions/logger': { info() {}, warn() {}, error() {}, log() {} },
+    'firebase-functions/params': { defineSecret: (name) => ({ name, value: () => process.env[name] || '' }) },
+    'firebase-functions/logger': { info(...a) { loggedInfo.push(a); }, warn() {}, error() {}, log() {} },
 };
 const origResolve = Module._resolveFilename;
 Module._resolveFilename = function (request, ...rest) {
@@ -63,8 +63,10 @@ Object.entries(fakes).forEach(([name, exports]) => {
 });
 
 const pushed = [];
-global.fetch = async (url, opt) => { pushed.push(JSON.parse(opt.body)); return { ok: true, text: async () => '' }; };
-process.env.GOOGLE_CHAT_WEBHOOK = 'https://stub.invalid/webhook';
+const loggedInfo = [];
+let fakeFetchResponseBody = '{"name":"spaces/SPACE_TEST/messages/msg-1"}';
+global.fetch = async (url, opt) => { pushed.push(JSON.parse(opt.body)); return { ok: true, text: async () => fakeFetchResponseBody }; };
+process.env.SMALL_TOOLS_CHAT_WEBHOOK_URL = 'https://stub.invalid/small-tools-webhook';
 
 const FN_DIR = path.join(__dirname, '..', 'functions');
 const fns = require(path.join(FN_DIR, 'index.js'));
@@ -74,7 +76,7 @@ const { neutralizeMarkup, defangLinks } = require(path.join(FN_DIR, 'chat-safe.j
 const run = (data, auth) => fns.notifyUsage.run({ data, auth, rawRequest: {} });
 const teacher = (uid, name) => ({ uid, token: { email: uid + '@example.test', name: name || '王老師', firebase: { sign_in_provider: 'google.com' } } });
 const anon = (uid) => ({ uid, token: { firebase: { sign_in_provider: 'anonymous' } } });
-const reset = () => { docs.clear(); writes.length = 0; pushed.length = 0; txMode = 'ok'; };
+const reset = () => { docs.clear(); writes.length = 0; pushed.length = 0; loggedInfo.length = 0; fakeFetchResponseBody = '{"name":"spaces/SPACE_TEST/messages/msg-1"}'; txMode = 'ok'; };
 const widgetTexts = (payload) => payload.cardsV2[0].card.sections.flatMap((s) => s.widgets.map((w) => w.decoratedText.text));
 
 let passed = 0;
@@ -291,6 +293,20 @@ async function test(name, fn) { reset(); await fn(); console.log('PASS', name); 
         // 五支維運函式都走同一套檢查，沒有人自己另外比對信箱
         assert.equal((src.match(/^\s+(?:const \w+ = )?requireAdmin\(request\);/gm) || []).length, 5);
         assert.equal(src.split('ADMIN_EMAILS.includes').length - 1, 1);
+    });
+
+    await test('四支通知函式全部改綁小工具專屬聊天室機密，且送出成功會記錄回傳的 message 編號', async () => {
+        for (const name of ['notifyUsage', 'dailyUsageDigest', 'scheduledFirestoreExport', 'pruneSyncSnapshots']) {
+            const secrets = (fns[name].opts && fns[name].opts.secrets) || [];
+            assert.deepEqual(secrets.map((s) => s.name), ['SMALL_TOOLS_CHAT_WEBHOOK_URL'], name + ' 必須綁定 SMALL_TOOLS_CHAT_WEBHOOK_URL');
+        }
+        const r = await run({ type: 'error', message: '測試記錄', url: 'https://cagoooo.github.io/class/classnew.html' }, teacher('T9'));
+        assert.equal(r.pushed, true);
+        assert.ok(loggedInfo.some((args) => args[0] === 'Google Chat 通知已送出 message=spaces/SPACE_TEST/messages/msg-1' && args[1] && args[1].chatMessage === 'spaces/SPACE_TEST/messages/msg-1'));
+        // 即使回傳空字串（非 JSON）也不會壞掉
+        fakeFetchResponseBody = '';
+        const r2 = await run({ type: 'error', message: '測試空回應', url: 'https://cagoooo.github.io/class/classnew.html' }, teacher('T10'));
+        assert.equal(r2.pushed, true);
     });
 
     console.log(passed + ' notify-abuse checks passed');

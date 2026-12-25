@@ -6,12 +6,13 @@
  * webhook 推到老師（開發者）的手機。
  *
  * 🔐 webhook 網址 = 發文金鑰，絕不寫進原始碼 / 公開 repo。
+ *    2026-12-25 起依小工具通知規範，改送「小工具專屬聊天室」，
  *    存在 Cloud Functions 的 Secret（Secret Manager）：
- *      firebase functions:secrets:set GOOGLE_CHAT_WEBHOOK
+ *      firebase functions:secrets:set SMALL_TOOLS_CHAT_WEBHOOK_URL
  *
  * 部署（需 Blaze 方案）：這個 Firebase 專案和「剛好學」共用，一定要「點名」要部署的函式。
  *      FUNCTIONS_DISCOVERY_TIMEOUT=60 firebase deploy \
- *        --only functions:notifyUsage,functions:dailyUsageDigest \
+ *        --only functions:notifyUsage,functions:dailyUsageDigest,functions:scheduledFirestoreExport,functions:pruneSyncSnapshots \
  *        --project class-4719f --account cagooo@gmail.com
  *    🚫 不可以只寫 `--only functions`：Firebase 會把這份程式裡沒有的函式當成要刪除，
  *       剛好學的 callGemini 會被刪掉（細節見 repo 根目錄的 CLAUDE.md）。
@@ -56,7 +57,7 @@ const { backupCollectionIds } = require('./backup-collections');
 
 admin.initializeApp();
 
-const GOOGLE_CHAT_WEBHOOK = defineSecret('GOOGLE_CHAT_WEBHOOK');
+const SMALL_TOOLS_CHAT_WEBHOOK_URL = defineSecret('SMALL_TOOLS_CHAT_WEBHOOK_URL');
 
 const REGION = 'asia-east1';
 
@@ -692,11 +693,20 @@ async function postToChat(webhook, payload) {
       // 內容裡的角括號一律換成全形，Chat 不會把它當成標籤或連結（見 chat-safe.js）
       body: JSON.stringify(neutralizeMarkup(payload)),
     });
+    const body = await resp.text().catch(() => '');
     if (!resp.ok) {
-      const body = await resp.text().catch(() => '');
       logger.error('Google Chat 回應非 200', { status: resp.status, body: body.slice(0, 200) });
       return false;
     }
+    let messageName = '';
+    try {
+      const parsed = body ? JSON.parse(body) : null;
+      if (parsed && typeof parsed.name === 'string') messageName = parsed.name.slice(0, 120);
+    } catch (_) { /* 測試或非 JSON 回應略過 */ }
+    logger.info(
+      messageName ? `Google Chat 通知已送出 message=${messageName}` : 'Google Chat 通知已送出',
+      messageName ? { chatMessage: messageName } : {}
+    );
     return true;
   } catch (err) {
     logger.error('推送 Google Chat 失敗', err);
@@ -705,7 +715,7 @@ async function postToChat(webhook, payload) {
 }
 
 exports.notifyUsage = onCall(
-  { region: REGION, secrets: [GOOGLE_CHAT_WEBHOOK], cors: true, maxInstances: 5 },
+  { region: REGION, secrets: [SMALL_TOOLS_CHAT_WEBHOOK_URL], cors: true, maxInstances: 5 },
   async (request) => {
     // 尚未更新的舊版頁面會把學生姓名寫進錯誤情境；留底與推播前先遮蔽。
     const data = redactEventData(request.data);
@@ -775,9 +785,9 @@ exports.notifyUsage = onCall(
       return { ok: true, logged: quota.log, pushed: false, throttled: true };
     }
 
-    const webhook = (GOOGLE_CHAT_WEBHOOK.value() || '').trim();
+    const webhook = (SMALL_TOOLS_CHAT_WEBHOOK_URL.value() || '').trim();
     if (!webhook) {
-      logger.warn('GOOGLE_CHAT_WEBHOOK 尚未設定');
+      logger.warn('SMALL_TOOLS_CHAT_WEBHOOK_URL 尚未設定');
       return { ok: true, logged: quota.log, pushed: false, reason: 'no-webhook' };
     }
 
@@ -834,14 +844,14 @@ exports.dailyUsageDigest = onSchedule(
     schedule: 'every day 21:00',
     timeZone: 'Asia/Taipei',
     region: REGION,
-    secrets: [GOOGLE_CHAT_WEBHOOK],
+    secrets: [SMALL_TOOLS_CHAT_WEBHOOK_URL],
     memory: '256MiB',
     timeoutSeconds: 120,
   },
   async () => {
-    const webhook = (GOOGLE_CHAT_WEBHOOK.value() || '').trim();
+    const webhook = (SMALL_TOOLS_CHAT_WEBHOOK_URL.value() || '').trim();
     if (!webhook) {
-      logger.warn('[Digest] GOOGLE_CHAT_WEBHOOK 尚未設定，略過每日戰報');
+      logger.warn('[Digest] SMALL_TOOLS_CHAT_WEBHOOK_URL 尚未設定，略過每日戰報');
       return;
     }
 
@@ -918,7 +928,7 @@ exports.scheduledFirestoreExport = onSchedule(
     schedule: 'every day 04:00',
     timeZone: 'Asia/Taipei',
     region: REGION,
-    secrets: [GOOGLE_CHAT_WEBHOOK],
+    secrets: [SMALL_TOOLS_CHAT_WEBHOOK_URL],
     timeoutSeconds: 540, // 支援大檔案，設為 9 分鐘
     memory: '256MiB'
   },
@@ -935,7 +945,7 @@ exports.scheduledFirestoreExport = onSchedule(
     const prefix = `firestore_backups/${day}`;
     const outputUriPrefix = `gs://${bucketName}/${prefix}`;
 
-    const webhook = (GOOGLE_CHAT_WEBHOOK.value() || '').trim();
+    const webhook = (SMALL_TOOLS_CHAT_WEBHOOK_URL.value() || '').trim();
     const statusRef = admin.firestore()
       .collection(BACKUP_STATUS_PATH.col).doc(BACKUP_STATUS_PATH.doc);
     const startedAt = new Date().toISOString();
@@ -1073,7 +1083,7 @@ exports.pruneSyncSnapshots = onSchedule(
     schedule: 'every day 05:30',
     timeZone: 'Asia/Taipei',
     region: REGION,
-    secrets: [GOOGLE_CHAT_WEBHOOK],
+    secrets: [SMALL_TOOLS_CHAT_WEBHOOK_URL],
     timeoutSeconds: 540,
     memory: '512MiB',
   },
@@ -1082,7 +1092,7 @@ exports.pruneSyncSnapshots = onSchedule(
     const day = taipeiDay();
     const startedAt = new Date().toISOString();
     const statusRef = db.collection(SNAPSHOT_PRUNE_STATUS_PATH.col).doc(SNAPSHOT_PRUNE_STATUS_PATH.doc);
-    const webhook = (GOOGLE_CHAT_WEBHOOK.value() || '').trim();
+    const webhook = (SMALL_TOOLS_CHAT_WEBHOOK_URL.value() || '').trim();
 
     try {
       const bs = await db.collection(BACKUP_STATUS_PATH.col).doc(BACKUP_STATUS_PATH.doc).get();

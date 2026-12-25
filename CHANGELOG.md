@@ -1,3 +1,9 @@
+## 2026-12-25 Google Chat 通知改送小工具專屬聊天室（只動後端，版本號不變）
+
+- **錯誤通知、每日戰報、備份與快照清理警報全數改送小工具專屬聊天室（`functions/index.js`）**：原本與其他系統共用聊天室容易被洗版淹沒，依 2026-12-25 通知規範改讀新機密 `SMALL_TOOLS_CHAT_WEBHOOK_URL`（由 Akai 專案的 `COUNSELING_CHAT_WEBHOOK_URL` 複製，舊機密 `GOOGLE_CHAT_WEBHOOK` 暫留於 Secret Manager 不刪）。涵蓋班級小管家與共用同一支通知的剛好學。
+- **推送成功紀錄回傳的聊天室訊息編號（`functions/index.js`）**：`postToChat` 成功後記錄 Google Chat 回傳的 `message`（`spaces/<編號>/messages/...`），方便查驗通知確實送進專屬聊天室。
+- 更新 `scripts/test-notify-abuse.cjs` 驗證四支通知函式機密綁定與成功日誌。
+
 ## 2026-12-15 聲音裝置忙碌不再誤報錯誤 v3.76.5
 
 - **接住「Failed to start the audio device」（`classnew.html`、`js/timer-alarm.js`、`js/pomodoro.js`、`js/exam-sounds.js`、`js/quiet-challenge.js`）**：Mac Safari 在音訊裝置忙碌（藍牙耳機切換、別的程式占用喇叭）時，叫醒聲音的 `resume()` 會被瀏覽器拒絕；原本只用 `try/catch` 包，接不到這種非同步拒絕，變成「未處理錯誤」推一張 Google Chat 誤報卡（2026-12-15 10:30，點數頁）。現在所有 `resume()` 都接住拒絕，只影響那一次沒有聲音，下次操作會自動再試。
