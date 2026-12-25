@@ -1,3 +1,10 @@
+## 2026-12-25 維運後台 30 天分析改由新到舊分段並行串流聚合，解決最新天數被截斷（只動後端，版本號不變）
+
+- **解決近 30 天使用活動截斷最新天數問題（`functions/digest-summary.js`、`functions/index.js`）**：隨班級寵物與課堂使用量大增，30 天事件已破 8 萬筆，原本單線升冪翻頁且上限 60,000 筆會把最近約 10 天整個切掉。現改為 `readAnalyticsByRanges`：將 30 天依「由新到舊」每 5 天分段、每批 3 段並行讀取，並改用 `.select()` 欄位投影＋串流聚合（不把所有文件堆進記憶體），總上限拉高至 300,000 筆，且與 Firebase Auth 帳號清單同時並行讀取大幅提速；就算未來再成長撞到上限，也永遠優先保留最新日期。
+- **補齊後台錯誤排行口徑（`functions/digest-summary.js`）**：與每日戰報及即時推播對齊，排除「剛好學學生打錯教室代碼」，不再擠占真正系統錯誤。
+- **每日戰報單日讀取上限放寬（`functions/index.js`）**：`dailyUsageDigest` 單日事件讀取上限由 20,000 放寬至 50,000 筆，為持續成長預留餘裕。
+- 擴充 `scripts/test-backend-v3744.cjs` 回歸測試，並將 `test-backend-v3744.cjs` 與 `test-notify-abuse.cjs` 納入 GitHub Actions 部署檢查。
+
 ## 2026-12-25 Google Chat 通知改送小工具專屬聊天室（只動後端，版本號不變）
 
 - **錯誤通知、每日戰報、備份與快照清理警報全數改送小工具專屬聊天室（`functions/index.js`）**：原本與其他系統共用聊天室容易被洗版淹沒，依 2026-12-25 通知規範改讀新機密 `SMALL_TOOLS_CHAT_WEBHOOK_URL`（由 Akai 專案的 `COUNSELING_CHAT_WEBHOOK_URL` 複製，舊機密 `GOOGLE_CHAT_WEBHOOK` 暫留於 Secret Manager 不刪）。涵蓋班級小管家與共用同一支通知的剛好學。

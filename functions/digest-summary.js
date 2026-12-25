@@ -602,11 +602,221 @@ async function readAllPages(query, pageSize = 1000, max = 50000) {
   return { docs, truncated: true };
 }
 
+/**
+ * 串流分頁讀取：邊讀邊交給 onDoc 彙整，不把所有 DocumentSnapshot 留在記憶體裡。
+ * 適合數萬到數十萬筆事件的統計查詢，避免 Cloud Function 記憶體飆高。
+ */
+async function streamAllPages(query, onDoc, pageSize = 1000, max = 50000) {
+  let count = 0;
+  let last = null;
+  while (count < max) {
+    const want = Math.min(pageSize, max - count);
+    let q = query.limit(want);
+    if (last) q = q.startAfter(last);
+    const snap = await q.get();
+    for (const doc of snap.docs) {
+      onDoc(doc);
+      count++;
+    }
+    if (snap.size < want) return { count, truncated: false };
+    last = snap.docs[snap.docs.length - 1];
+  }
+  return { count, truncated: true };
+}
+
+function parseUtcDay(dayStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dayStr || ''));
+  if (!m) return null;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+function formatUtcDay(ms) {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/**
+ * 把 [sinceDay, endDay] 切分成「由新到舊」、不重疊、不缺漏的日期區間（每段最多 chunkDays 天）。
+ * 讓後台分析能多段並行讀取，且萬一未來撞到總筆數上限，永遠優先保留最新日期、只裁最舊那頭。
+ */
+function splitDayRangesDesc(sinceDay, endDay, chunkDays = 5) {
+  const startMs = parseUtcDay(sinceDay);
+  const endMs = parseUtcDay(endDay);
+  const step = Math.max(1, Math.floor(Number(chunkDays) || 5));
+  if (startMs === null || endMs === null || startMs > endMs) return [];
+  const DAY_MS = 86400000;
+  const ranges = [];
+  let cursor = endMs;
+  while (cursor >= startMs) {
+    const fromMs = Math.max(startMs, cursor - (step - 1) * DAY_MS);
+    ranges.push([formatUtcDay(fromMs), formatUtcDay(cursor)]);
+    cursor = fromMs - DAY_MS;
+  }
+  return ranges;
+}
+
+/** 建立後台使用活動分析的輕量聚合桶（供單段串流累積或總表合併）。 */
+function createAnalyticsBucket() {
+  return { dayMap: {}, featureTotals: {}, errorMap: {}, totalEvents: 0 };
+}
+
+/** 把單筆事件彙整進聚合桶（排除同步衝突、預期離線等待、可恢復離線與剛好學學生打錯代碼）。 */
+function accumulateAnalyticsEvent(bucket, d, opts = {}) {
+  bucket.totalEvents++;
+  if (!d || typeof d !== 'object') return;
+  const day = d.day || '';
+  if (!day) return;
+  if (!bucket.dayMap[day]) bucket.dayMap[day] = { day, events: 0, uids: {} };
+  bucket.dayMap[day].events++;
+  if (d.uid) bucket.dayMap[day].uids[d.uid] = true;
+
+  if (d.type === 'feature_summary') {
+    Object.entries(canonicalizeFeatureStats(d.stats)).forEach(([label, count]) => {
+      bucket.featureTotals[label] = (bucket.featureTotals[label] || 0) + count;
+    });
+  }
+
+  if (
+    d.type === 'error'
+    && !isSyncConflictEvent(d)
+    && !isExpectedSyncWait(d)
+    && !isRecoverableOfflineSync(d)
+    && !isStudentWrongClassroomCode(d)
+  ) {
+    const redact = typeof opts.redact === 'function' ? opts.redact : (s) => s;
+    const devLabel = typeof opts.deviceLabel === 'function' ? opts.deviceLabel : (s) => String(s || '');
+    const msg = clip(redact(d.message), 200) || '(無訊息)';
+    if (!bucket.errorMap[msg]) {
+      bucket.errorMap[msg] = {
+        message: msg, count: 0, uids: {}, contexts: {}, devices: {}, urls: {}, apps: {}, lastTs: '', firstDay: day,
+      };
+    }
+    const g = bucket.errorMap[msg];
+    g.count++;
+    g.apps[appLabel(resolveSourceApp(d))] = true;
+    if (d.uid) g.uids[d.uid] = d.name || d.email || d.uid;
+    if (d.context) g.contexts[clip(redact(d.context), 80)] = true;
+    if (d.ua) g.devices[devLabel(d.ua)] = true;
+    if (d.url) g.urls[clip(d.url, 120)] = true;
+    const ts = d.ts || '';
+    if (ts > g.lastTs) g.lastTs = ts;
+    if (day < g.firstDay) g.firstDay = day;
+  }
+}
+
+/** 把一個日期區間的聚合桶合併進總桶（完全確定性，不受並發順序影響）。 */
+function mergeAnalyticsBucket(target, part) {
+  target.totalEvents += part.totalEvents;
+  for (const [day, row] of Object.entries(part.dayMap)) {
+    if (!target.dayMap[day]) target.dayMap[day] = { day, events: 0, uids: {} };
+    target.dayMap[day].events += row.events;
+    Object.assign(target.dayMap[day].uids, row.uids);
+  }
+  for (const [label, count] of Object.entries(part.featureTotals)) {
+    target.featureTotals[label] = (target.featureTotals[label] || 0) + count;
+  }
+  for (const [msg, g] of Object.entries(part.errorMap)) {
+    if (!target.errorMap[msg]) {
+      target.errorMap[msg] = {
+        message: g.message,
+        count: g.count,
+        uids: { ...g.uids },
+        contexts: { ...g.contexts },
+        devices: { ...g.devices },
+        urls: { ...g.urls },
+        apps: { ...g.apps },
+        lastTs: g.lastTs,
+        firstDay: g.firstDay,
+      };
+    } else {
+      const dst = target.errorMap[msg];
+      dst.count += g.count;
+      Object.assign(dst.uids, g.uids);
+      Object.assign(dst.contexts, g.contexts);
+      Object.assign(dst.devices, g.devices);
+      Object.assign(dst.urls, g.urls);
+      Object.assign(dst.apps, g.apps);
+      if (g.lastTs > dst.lastTs) dst.lastTs = g.lastTs;
+      if (g.firstDay < dst.firstDay) dst.firstDay = g.firstDay;
+    }
+  }
+}
+
+/**
+ * 由新到舊分批並行讀取並彙整近 N 天的使用事件。
+ * 每一段各自串流聚合、只回傳幾 KB 的小摘要，再嚴格依「由新到舊」順序合併：
+ * 既大幅加速、大幅省記憶體，又確保就算撞到總筆數上限，也永遠保留最新幾天、只裁最舊區間。
+ */
+async function readAnalyticsByRanges({
+  sinceDay,
+  endDay,
+  buildRangeQuery,
+  redact,
+  deviceLabel,
+  chunkDays = 5,
+  batchSize = 3,
+  pageSize = 1000,
+  maxTotal = 300000,
+}) {
+  const ranges = splitDayRangesDesc(sinceDay, endDay, chunkDays);
+  const total = createAnalyticsBucket();
+  let truncated = false;
+
+  for (let i = 0; i < ranges.length; i += batchSize) {
+    const remaining = maxTotal - total.totalEvents;
+    if (remaining <= 0) {
+      truncated = true;
+      break;
+    }
+    const batch = ranges.slice(i, i + batchSize);
+    const parts = await Promise.all(batch.map(async ([fromDay, toDay]) => {
+      const bucket = createAnalyticsBucket();
+      const res = await streamAllPages(
+        buildRangeQuery(fromDay, toDay),
+        (doc) => accumulateAnalyticsEvent(bucket, (doc && typeof doc.data === 'function' ? doc.data() : doc) || {}, { redact, deviceLabel }),
+        pageSize,
+        remaining
+      );
+      return { fromDay, toDay, bucket, truncated: res.truncated };
+    }));
+
+    let stop = false;
+    for (const part of parts) {
+      if (total.totalEvents + part.bucket.totalEvents > maxTotal) {
+        // 除非目前還一筆都沒收到（不可能，因為每段上限 <= remaining），否則保留整段完整、截在區間界線
+        truncated = true;
+        stop = true;
+        break;
+      }
+      mergeAnalyticsBucket(total, part.bucket);
+      if (part.truncated) {
+        truncated = true;
+        stop = true;
+        break;
+      }
+    }
+    if (stop) break;
+  }
+
+  return {
+    dayMap: total.dayMap,
+    featureTotals: total.featureTotals,
+    errorMap: total.errorMap,
+    totalEvents: total.totalEvents,
+    truncated,
+  };
+}
+
 module.exports = {
   APP_LABELS,
   DIGEST_HOUR,
   digestCutoffMs,
   readAllPages,
+  streamAllPages,
+  splitDayRangesDesc,
+  createAnalyticsBucket,
+  accumulateAnalyticsEvent,
+  mergeAnalyticsBucket,
+  readAnalyticsByRanges,
   selectDigestEvents,
   appLabel,
   resolveSourceApp,

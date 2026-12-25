@@ -44,6 +44,7 @@ const {
   isStudentWrongClassroomCode,
   isSyncConflictEvent,
   readAllPages,
+  readAnalyticsByRanges,
   resolveSourceApp,
   selectDigestEvents,
   summarizeEvents,
@@ -858,9 +859,10 @@ exports.dailyUsageDigest = onSchedule(
     const day = taipeiDay();
     const yesterday = taipeiDay(new Date(Date.now() - 86400000));
     // 分頁讀完（以前一次最多 3000 筆、超過就默默截斷）；昨天 21:00 以後的事件也要算進來（v3.74.4）
+    // 2026-12-25：隨老師成長單日已達 5000+ 筆，單日上限從 20000 放寬至 50000 預留空間
     const byDay = (d) => admin.firestore().collection(EVENT_LOG_COLLECTION)
       .where('day', '==', d).orderBy(admin.firestore.FieldPath.documentId());
-    const [todayRead, yesterdayRead] = await Promise.all([readAllPages(byDay(day), 1000, 20000), readAllPages(byDay(yesterday), 1000, 20000)]);
+    const [todayRead, yesterdayRead] = await Promise.all([readAllPages(byDay(day), 1000, 50000), readAllPages(byDay(yesterday), 1000, 50000)]);
     const toEvent = (doc) => ({ ...(doc.data() || {}), _documentId: doc.id });
     const events = selectDigestEvents(todayRead.docs.map(toEvent), yesterdayRead.docs.map(toEvent), day, yesterday);
     const truncated = todayRead.truncated || yesterdayRead.truncated;
@@ -901,7 +903,7 @@ exports.dailyUsageDigest = onSchedule(
     logger.info(`[Digest] ${day} 戰報${ok ? '已送出' : '送出失敗'}`, {
       events: events.length, activeTeachers: sum.activeTeachers, errors: sum.errors.length, truncated,
     });
-    if (truncated) logger.warn(`[Digest] ${day} 事件超過讀取上限，戰報只統計了前 20000 筆`);
+    if (truncated) logger.warn(`[Digest] ${day} 事件超過讀取上限，戰報只統計了前 50000 筆`);
   }
 );
 
@@ -1651,33 +1653,73 @@ function daysSince(iso) {
  *
  * 🔐 僅限 ADMIN_EMAILS（唯讀，不寫入）。
  */
+// 後台使用活動分析只取統計與錯誤分診需要的欄位（透過 .select() 減少傳輸量與記憶體）
+const ANALYTICS_EVENT_FIELDS = [
+  'day', 'uid', 'type', 'app', 'stats',
+  'message', 'context', 'ua', 'url', 'ts',
+  'name', 'email',
+  'feature', 'operation', 'failureStage', 'classId',
+  'role', 'classroom',
+];
+const ANALYTICS_MAX_EVENTS = 300000;
+
 exports.getUsageAnalytics = onCall(
-  { region: REGION, cors: true, maxInstances: 5, timeoutSeconds: 120, memory: '512MiB' },
+  { region: REGION, cors: true, maxInstances: 5, timeoutSeconds: 180, memory: '512MiB' },
   async (request) => {
     const adminEmail = requireAdmin(request);
     logger.info(`管理員 ${adminEmail} 正在讀取使用活動分析`);
 
     try {
-      // ── ① Auth：走訪所有帳號 ──
-      let total = 0;
-      let anonymous = 0;
-      const teachers = [];
-      let pageToken;
-      do {
-        const res = await admin.auth().listUsers(1000, pageToken);
-        res.users.forEach((u) => {
-          total++;
-          const email = (u.email || '').toLowerCase().trim();
-          if (!email) { anonymous++; return; }
-          teachers.push({
-            email,
-            name: u.displayName || '',
-            created: (u.metadata && u.metadata.creationTime) || null,
-            lastSignIn: (u.metadata && u.metadata.lastSignInTime) || null,
+      const today = taipeiDay();
+      const since = new Date(Date.now() - 30 * 86400000)
+        .toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' });
+
+      // ① Auth 帳號清單 與 ② 近 30 天 _usageEvents 分段並行同時跑，大幅縮短後台等待時間
+      const loadAuth = async () => {
+        let total = 0;
+        let anonymous = 0;
+        const teachers = [];
+        let pageToken;
+        do {
+          const res = await admin.auth().listUsers(1000, pageToken);
+          res.users.forEach((u) => {
+            total++;
+            const email = (u.email || '').toLowerCase().trim();
+            if (!email) { anonymous++; return; }
+            teachers.push({
+              email,
+              name: u.displayName || '',
+              created: (u.metadata && u.metadata.creationTime) || null,
+              lastSignIn: (u.metadata && u.metadata.lastSignInTime) || null,
+            });
           });
-        });
-        pageToken = res.pageToken;
-      } while (pageToken);
+          pageToken = res.pageToken;
+        } while (pageToken);
+        return { total, anonymous, teachers };
+      };
+
+      // 由新到舊分 5 天一段、每批 3 段並行串流聚合（2026-12-25）：
+      // 原本單線 asc 讀上限 60000 筆，隨寵物事件破 8 萬筆會把最新 10 天整個截掉；
+      // 改由新到舊分段串流＋欄位投影後，速度大幅提升、記憶體近 O(1)，上限拉到 300000 筆，
+      // 就算未來再成長撞到上限，也永遠優先保留最新日期。
+      const loadEvents = () => readAnalyticsByRanges({
+        sinceDay: since,
+        endDay: today,
+        chunkDays: 5,
+        batchSize: 3,
+        pageSize: 1000,
+        maxTotal: ANALYTICS_MAX_EVENTS,
+        redact: redactLegacyStudentNames,
+        deviceLabel,
+        buildRangeQuery: (fromDay, toDay) => admin.firestore()
+          .collection(EVENT_LOG_COLLECTION)
+          .where('day', '>=', fromDay)
+          .where('day', '<=', toDay)
+          .orderBy('day', 'desc')
+          .select(...ANALYTICS_EVENT_FIELDS),
+      });
+
+      const [{ total, anonymous, teachers }, eventsRead] = await Promise.all([loadAuth(), loadEvents()]);
 
       // 成長曲線（依註冊月份）
       const byMonth = {};
@@ -1749,53 +1791,8 @@ exports.getUsageAnalytics = onCall(
         .sort((a, b) => b.teachers - a.teachers)
         .slice(0, 20);
 
-      // ── ② _usageEvents：近 30 天趨勢與功能熱度 ──
-      const since = new Date(Date.now() - 30 * 86400000)
-        .toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' });
-      // 依日期排序分頁讀完（以前一次 limit 20000 又沒排序，超過時丟掉的常是最新幾天；v3.74.4）
-      const eventsRead = await readAllPages(admin.firestore()
-        .collection(EVENT_LOG_COLLECTION)
-        .where('day', '>=', since)
-        .orderBy('day'), 1000, 60000);
-      const snap = eventsRead.docs;
-
-      const dayMap = {};
-      const featureTotals = {};
-      // 錯誤紀錄：依訊息分組。
-      // ⚠️ 這裡看得到的會比 Google Chat 通知**多**——錯誤推播有「每人每日 5 則」上限，
-      //    超過的仍會留底但不推播（notifyUsage 是先 log 再判斷 push 配額）。
-      //    所以出大狀況時，手機只會響 5 次，完整清單要來這裡看。
-      const errorMap = {};
-      snap.forEach((doc) => {
-        const d = doc.data() || {};
-        const day = d.day || '';
-        if (!day) return;
-        if (!dayMap[day]) dayMap[day] = { day, events: 0, uids: {} };
-        dayMap[day].events++;
-        if (d.uid) dayMap[day].uids[d.uid] = true;
-        if (d.type === 'feature_summary') {
-          Object.entries(canonicalizeFeatureStats(d.stats)).forEach(([label, count]) => {
-            featureTotals[label] = (featureTotals[label] || 0) + count;
-          });
-        }
-        if (d.type === 'error' && !isSyncConflictEvent(d) && !isExpectedSyncWait(d) && !isRecoverableOfflineSync(d)) {
-          const msg = clip(redactLegacyStudentNames(d.message), 200) || '(無訊息)';
-          if (!errorMap[msg]) {
-            errorMap[msg] = { message: msg, count: 0, uids: {}, contexts: {}, devices: {}, urls: {}, apps: {}, lastTs: '', firstDay: day };
-          }
-          const g = errorMap[msg];
-          g.count++;
-          g.apps[appLabel(resolveSourceApp(d))] = true;
-          if (d.uid) g.uids[d.uid] = d.name || d.email || d.uid;
-          // 舊紀錄可能還留著舊版寫入的學生姓名：只遮蔽顯示，不改、不刪原紀錄。
-          if (d.context) g.contexts[clip(redactLegacyStudentNames(d.context), 80)] = true;
-          if (d.ua) g.devices[deviceLabel(d.ua)] = true;
-          if (d.url) g.urls[clip(d.url, 120)] = true;
-          const ts = d.ts || '';
-          if (ts > g.lastTs) g.lastTs = ts;
-          if (day < g.firstDay) g.firstDay = day;
-        }
-      });
+      // ── ② _usageEvents：由串流聚合結果整理近 30 天趨勢、功能熱度與錯誤清單 ──
+      const { dayMap, featureTotals, errorMap } = eventsRead;
 
       const errors = Object.keys(errorMap).map((k) => {
         const g = errorMap[k];
@@ -1842,7 +1839,7 @@ exports.getUsageAnalytics = onCall(
           personalDomains: Object.keys(personalMap)
             .map((d) => ({ domain: d, teachers: personalMap[d] }))
             .sort((a, b) => b.teachers - a.teachers),
-          events: { days, features, totalEvents: snap.length, errors, truncated: eventsRead.truncated },
+          events: { days, features, totalEvents: eventsRead.totalEvents, errors, truncated: eventsRead.truncated },
         },
       };
     } catch (error) {
