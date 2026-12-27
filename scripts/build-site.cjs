@@ -14,6 +14,7 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 const ROOT_FILES = [
     'index.html', 'classnew.html', 'pets.html',
     'sw.js', 'manifest.json', 'critical-update.json',
+    'llms.txt', 'sitemap.xml',
     'favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'og-preview.png',
 ];
 // 整個資料夾都是網站內容

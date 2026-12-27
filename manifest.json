@@ -1,8 +1,8 @@
 {
-  "version": "3.76.5",
+  "version": "3.76.6",
   "name": "班級小管家",
   "short_name": "班級小管家",
-  "description": "教師班級管理的貼心小幫手 - 學生管理、作業檢查、計時器、抽籤、考試監考",
+  "description": "免費線上班級加分系統、30 種班級寵物與金幣商店、抽籤分組、計時鬧鈴、聯絡簿、作業檢查、安靜挑戰與多班雲端同步",
   "start_url": "./classnew.html",
   "scope": "./",
   "display": "standalone",

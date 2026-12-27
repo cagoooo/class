@@ -1,3 +1,10 @@
+## 2026-12-27 強化搜尋與 AI 推薦結構化資料、網站地圖與問答導覽 v3.76.6
+
+- **根目錄介紹頁大幅補強（`index.html`）**：補上完整 `WebApplication` 與 `FAQPage` JSON-LD 結構化資料、更新搜尋標題與社群分享摘要、把原本空白的導轉頁改成含核心功能卡與 6 題常見問答的可讀靜態內容（真人訪客仍立即跳轉到 `classnew.html`），並將爬蟲白名單擴充至主流 AI 搜尋爬蟲（OAI-SearchBot、GPTBot、ClaudeBot、PerplexityBot、Google-Extended 等）。
+- **新增 AI 索引與網站地圖（`llms.txt`、`sitemap.xml`）**：比照同系列教學工具提供機器與 AI 助手可直接讀取的功能摘要、網址關係與 6 題教師問答，並納入 `scripts/build-site.cjs` 發布清單。
+- **統一標準網址與雙向連結（`classnew.html`、`manifest.json`）**：為 `classnew.html` 補上指向根目錄的 `canonical` 避免重複收錄，於頁尾補上阿凱專區 `#10` 工具介紹與教學文章連結，並更新 PWA 描述。
+- **新增自動化守門（`scripts/test-seo-geo.cjs`）**：納入 GitHub Actions 部署前檢查，防止日後漏發 `llms.txt`／`sitemap.xml` 或結構化資料損壞。
+
 ## 2026-12-25 舊快照與每日備份保留期調回 7 天控管月費（只動後端與備份桶，版本號不變）
 
 - **同步快照保留期由 14 天調回 7 天（`functions/snapshot-prune.js`）**：目前版本與上一版本依然永遠保留，只清理被新版取代超過 7 天的舊快照；資料不完整的班級仍整班跳過。同步更新 `scripts/test-snapshot-prune.cjs` 測試。
