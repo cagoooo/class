@@ -509,7 +509,7 @@
         const style = document.createElement('style');
         style.id = 'timer-bgm-styles';
         style.textContent = `
-            .timer-bgm-card { border:1px solid #fecaca; background:#fff7f5; border-radius:12px; padding:12px; display:grid; gap:8px; }
+            .timer-bgm-card { border:1px solid #fecaca; background:#fff7f5; border-radius:12px; padding:12px; display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
             .timer-bgm-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
             .timer-bgm-head h4 { margin:0; font-size:15px; font-weight:700; color:#9a3412; }
             .timer-bgm-switch { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:#475569; cursor:pointer; min-height:32px; }

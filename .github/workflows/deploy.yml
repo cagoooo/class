@@ -75,6 +75,9 @@ jobs:
           node scripts/test-backup-collections.cjs
           node scripts/test-backend-v3744.cjs
           node scripts/test-notify-abuse.cjs
+          node scripts/test-first-paint.cjs
+          node scripts/test-corner-dock.cjs
+          node scripts/build-tailwind.cjs --check
 
       - name: Inject Secrets 💉
         run: python .github/inject.py

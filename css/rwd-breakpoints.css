@@ -287,3 +287,80 @@
 .confirm-dialog button { min-height: 44px; }
 .dark .restore-preview dd { color: #e2e8f0; }
 .dark .restore-preview .restore-target { background: #422006; }
+
+/* ===== 一鍵更新浮動按鈕（原本寫在 classnew.html 頁尾）===== */
+#pwaManualUpdateBtn {
+    position: fixed;
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    right: calc(24px + env(safe-area-inset-right, 0px));
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 18px;
+    background: linear-gradient(135deg, #3b82f6, #6366f1);
+    color: white;
+    border: none;
+    border-radius: 50px;
+    font-size: 14px;
+    font-weight: 600;
+    font-family: 'Noto Sans TC', sans-serif;
+    cursor: pointer;
+    box-shadow: 0 4px 18px rgba(99, 102, 241, 0.45);
+    transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s;
+    animation: pwaFadeIn 0.6s ease both;
+}
+
+#pwaManualUpdateBtn:hover:not(:disabled) {
+    transform: scale(1.06) translateY(-2px);
+    box-shadow: 0 8px 24px rgba(99, 102, 241, 0.55);
+}
+
+#pwaManualUpdateBtn:active:not(:disabled) {
+    transform: scale(0.96);
+}
+
+#pwaManualUpdateBtn:disabled {
+    background: linear-gradient(135deg, #94a3b8, #a5b4fc);
+    cursor: not-allowed;
+    box-shadow: none;
+}
+
+@keyframes pwaFadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(12px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* 手機版調整位置 */
+@media (max-width: 640px) {
+    #pwaManualUpdateBtn {
+        bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+        right: calc(16px + env(safe-area-inset-right, 0px));
+        padding: 10px 14px;
+        font-size: 13px;
+    }
+}
+
+/* ===== 手機：按鈕平常排在功能選單下面，捲過選單才浮到右下角（js/corner-dock.js）===== */
+#corner-dock { display: contents; }
+@media (max-width: 640px), (max-height: 520px) {
+    #corner-dock { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 60px; padding-bottom: 8px; }
+    #corner-dock:not(.is-floating) > #pwaManualUpdateBtn { position: static; min-height: 44px; }
+    #corner-dock:not(.is-floating) > #sync-status-indicator { position: relative; inset: auto; order: -1; width: 44px; height: 44px; z-index: auto; }
+}
+/* 備份提醒卡會壓到功能卡片時先藏起來，點進功能或捲過選單就出現；不改位置，版面不會動 */
+.dsg-banner.is-waiting { visibility: hidden; }
+
+/* ===== 計時器：手機、平板用手指按，按鈕與欄位至少 44px 高 ===== */
+@media (max-width: 640px), (pointer: coarse) {
+    #timer-section :is(button, select, input:not([type=checkbox]):not([type=radio]):not([type=range])) {
+        min-height: 44px;
+    }
+}

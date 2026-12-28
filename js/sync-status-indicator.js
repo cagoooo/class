@@ -198,7 +198,8 @@
         btn.addEventListener('click', handleClick);
         btn.addEventListener('mouseenter', showTooltip);
         btn.addEventListener('mouseleave', hideTooltip);
-        document.body.appendChild(btn);
+        // 手機上和「一鍵更新」一起排在選單下面（js/corner-dock.js）；舊版主頁面沒有那一列，照舊放在 body
+        (document.getElementById('corner-dock') || document.body).appendChild(btn);
 
         const tooltip = document.createElement('div');
         tooltip.id = 'sync-status-tooltip';

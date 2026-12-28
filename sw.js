@@ -1,12 +1,12 @@
 /**
  * 班級小管家 Service Worker
- * @version 3.78.0
+ * @version 3.79.0
  * @description PWA 離線支援與快取策略優化
  */
 
-const CACHE_NAME = 'class-manager-v3.78.0';
-const STATIC_CACHE = 'class-manager-static-v3.78.0';
-const DYNAMIC_CACHE = 'class-manager-dynamic-v3.78.0';
+const CACHE_NAME = 'class-manager-v3.79.0';
+const STATIC_CACHE = 'class-manager-static-v3.79.0';
+const DYNAMIC_CACHE = 'class-manager-dynamic-v3.79.0';
 // v3.69.1：寵物、安靜挑戰小幫手等圖片放在不跟著版本清掉的快取。
 // 原本放在 DYNAMIC_CACHE，每次發新版就整個清空，老師幾乎每次更新後都要重新下載一次，小幫手要等很久才出現。
 const ART_CACHE = 'class-manager-art-v1';
@@ -36,6 +36,8 @@ const STATIC_ASSETS = [
     './css/contrast.css',
     // v3.74.3：主頁面用到、以前沒有預先存好的檔案（離線第一次開啟會缺）
     './css/skeleton.css',
+    './css/tailwind.css',
+    './js/corner-dock.js',
     './js/skeleton.js',
     './js/firebase-config.js',
     './js/firebase-sync.js',
