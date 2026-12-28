@@ -225,7 +225,11 @@
                 onStateChange: e => {
                     const S = window.YT.PlayerState;
                     playing = e.data === S.PLAYING || e.data === S.BUFFERING;
-                    if (e.data === S.PLAYING) rememberTitle();
+                    if (e.data === S.PLAYING) {
+                        rememberTitle();
+                        // 告訴靜心音樂這邊開始播了，兩首不要同時響（v3.77.0）
+                        try { window.dispatchEvent(new CustomEvent('classmusic:play', { detail: { from: 'timer' } })); } catch { /* 不影響播放 */ }
+                    }
                     // 單一影片播完：計時還沒結束就從頭再放，音樂不會中途斷掉
                     if (e.data === S.ENDED && !parsed.list && running()) { player.seekTo(0, true); player.playVideo(); }
                     renderButtons();
@@ -265,6 +269,12 @@
     }
 
     // ── 跟著計時器走 ──
+    // 靜心音樂開始播：計時照跑，計時器這邊的音樂先停
+    window.addEventListener('classmusic:play', e => {
+        if (e.detail?.from !== 'calm' || !(playing || pendingPlay)) return;
+        pause();
+        setStatus('靜心音樂正在播放，計時背景音樂先暫停');
+    });
     const timerState = () => { try { return window.getTimerState?.() || null; } catch { return null; } };
     const running = () => !!timerState()?.running;
     let wasRunning = false, fadeVolume = null;
@@ -309,12 +319,13 @@
      * 右下角原本就有「一鍵更新」、雲端同步等浮動按鈕（2026-11-18 老師回報疊在一起）。
      * 找出這個角落裡其他固定位置的元素，把播放器放到它們上面；之後那裡多了其他按鈕也會自動讓開。
      */
-    function cornerClearance(box) {
+    function cornerClearance(box, leftSide) {
         const MARGIN = 16, w = window.innerWidth, h = window.innerHeight;
         if (!document.elementsFromPoint || !w || !h) return MARGIN;
         let top = h - MARGIN;
         const width = box.offsetWidth || 240;
-        for (let x = w - 12; x > w - width - MARGIN; x -= 24) {
+        for (let dx = 12; dx < width + MARGIN; dx += 24) {
+            const x = leftSide ? dx : w - dx;
             for (let y = h - 12; y > h - 140; y -= 16) {
                 for (const el of document.elementsFromPoint(x, y)) {
                     if (el === box || box.contains(el) || el === document.body || el === document.documentElement) continue;
@@ -323,7 +334,7 @@
                     if (!fixed || fixed.id === 'timerFullscreenModal') continue;
                     const r = fixed.getBoundingClientRect();
                     // 只避開角落的小按鈕；蓋住整個畫面的遮罩（例如登入歡迎視窗的底色）不算
-                    if (r.width > w * 0.5 || r.height > h * 0.5) continue;
+                    if (r.width > w * 0.7 || r.height > h * 0.5) continue;
                     if (r.width && r.height && r.top < top) top = r.top;
                 }
             }
@@ -523,5 +534,5 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 
-    window.TimerBgm = { parseYouTube, syncNow: () => pull(true), flush: async () => { if (!pushTimer) return false; const f = pushFull; pushFull = false; return pushNow(f); } };
+    window.TimerBgm = { parseYouTube, cornerClearance, syncNow: () => pull(true), flush: async () => { if (!pushTimer) return false; const f = pushFull; pushFull = false; return pushNow(f); } };
 })();

@@ -829,6 +829,8 @@
                 stream.getTracks().forEach(t => { try { t.stop(); } catch (e) { /* ignore */ } });
                 return;
             }
+            // 麥克風會把喇叭放出來的音樂也當成吵鬧聲：請靜心音樂先暫停，再開始校正
+            try { window.dispatchEvent(new CustomEvent('classmusic:play', { detail: { from: 'quiet' } })); } catch (e) { /* ignore */ }
             const ctx = new Ctx();
             if (ctx.state === 'suspended') { try { await ctx.resume(); } catch (e) { /* 部分瀏覽器要等下次點擊 */ } }
             if (ctx.state === 'suspended') document.addEventListener('pointerdown', () => { try { Promise.resolve(ctx.resume()).catch(() => { /* ignore */ }); } catch (e) { /* ignore */ } }, { once: true });

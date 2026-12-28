@@ -1,0 +1,101 @@
+/* 🎧 靜心音樂（js/calm-music.js）
+   三種樣子共用同一個播放器：一般頁面、全螢幕靜心（.calm-fs）、右下角小播放器（.calm-float）。
+   播放器上面不可疊任何東西，畫面也不可小於 200×200（YouTube 規定）。 */
+#calm-section { --calm: #0f766e; --calm-ink: #134e4a; --calm-soft: #f0fdfa; --calm-line: #99f6e4; --calm-text: #334155; --calm-card: #fff; }
+.dark #calm-section { --calm: #0f766e; --calm-ink: #99f6e4; --calm-soft: #132a2b; --calm-line: #1f5c57; --calm-text: #cbd5e1; --calm-card: #1e293b; }
+#calm-section { scroll-margin-top: 96px; }
+#calm-section p { margin: 0; }
+#calm-section [hidden] { display: none !important; }
+.calm-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.calm-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.calm-h2 { margin: 0; display: flex; align-items: center; gap: 10px; font-size: clamp(1.25rem, 2vw, 1.75rem); font-weight: 700; color: var(--calm-ink); }
+.calm-h3 { margin: 0 0 10px; font-size: clamp(1.0625rem, 1.4vw, 1.375rem); font-weight: 700; color: var(--calm-ink); }
+
+.calm-btn { min-height: 44px; min-width: 44px; padding: 0 16px; border: 1px solid var(--calm-line); border-radius: 12px; background: var(--calm-card); color: var(--calm-ink); font-size: clamp(0.9375rem, 1.1vw, 1.125rem); font-weight: 700; line-height: 1.2; cursor: pointer; }
+.calm-btn:hover { background: var(--calm-soft); }
+.calm-btn:disabled { opacity: .5; cursor: default; }
+.calm-btn.calm-main, .calm-btn.is-on { background: var(--calm); border-color: var(--calm); color: #fff; }
+.calm-btn.calm-main:hover { background: #115e59; }
+#calm-section button:focus-visible, #calm-section input:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+
+.calm-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+@media (min-width: 1024px) { .calm-layout { grid-template-columns: minmax(0, 1.7fr) minmax(340px, 1fr); gap: 28px; align-items: start; } }
+
+.calm-frame { position: relative; width: 100%; min-height: 200px; padding-top: 56.25%; border-radius: 16px; overflow: hidden; background: #0f172a; }
+.calm-frame iframe, .calm-frame > div { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; }
+
+.calm-below { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px 16px; margin-top: 14px; }
+.calm-now { grid-row: 1; font-size: clamp(1rem, 1.3vw, 1.25rem); font-weight: 700; color: var(--calm-ink); overflow-wrap: anywhere; }
+.calm-time { grid-row: 1; grid-column: 2; font-size: clamp(1.5rem, 2.4vw, 2.25rem); font-weight: 800; line-height: 1; color: var(--calm-ink); font-variant-numeric: tabular-nums; }
+.calm-guide, #calmExit { display: none; }
+.calm-controls { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.calm-play { min-width: 9em; }
+.calm-volume { flex: 1 1 180px; max-width: 380px; display: flex; align-items: center; gap: 8px; color: var(--calm-text); font-size: 1rem; }
+.calm-volume input { flex: 1; min-width: 80px; min-height: 32px; accent-color: var(--calm); }
+.calm-volume output { width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.calm-minutes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; color: var(--calm-text); font-size: clamp(0.9375rem, 1.1vw, 1.125rem); }
+
+.calm-side { min-width: 0; padding: clamp(14px, 1.6vw, 22px); border-radius: 16px; background: var(--calm-soft); }
+.calm-add { display: flex; gap: 8px; }
+.calm-add input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1px solid #94a3b8; border-radius: 12px; background: var(--calm-card); color: var(--calm-text); font-size: 1rem; }
+.calm-status { min-height: 1.8em; margin: 8px 0; font-size: clamp(0.9375rem, 1vw, 1.0625rem); line-height: 1.6; color: #0f766e; }
+.calm-status.is-error { color: #b91c1c; }
+.dark .calm-status { color: #5eead4; }
+.dark .calm-status.is-error { color: #fca5a5; }
+.calm-link { min-height: 32px; margin-left: 8px; padding: 0 6px; border: 0; background: none; color: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.calm-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; max-height: 60vh; overflow-y: auto; }
+.calm-item { display: flex; align-items: center; gap: 4px; padding: 6px; border: 2px solid transparent; border-radius: 12px; background: var(--calm-card); }
+.calm-item.is-current { border-color: var(--calm); }
+.calm-pick { flex: 1; min-width: 0; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; color: var(--calm-text); text-align: left; cursor: pointer; }
+.calm-thumb { flex: none; width: 80px; height: 45px; object-fit: cover; border-radius: 8px; background: #0f172a; }
+.calm-thumb-list { display: grid; place-items: center; font-size: 1.5rem; }
+.calm-pick-text { min-width: 0; display: grid; gap: 2px; }
+.calm-name { font-size: clamp(1rem, 1.1vw, 1.125rem); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.calm-tag { font-size: 0.875rem; font-weight: 700; color: #0f766e; }
+.calm-tag.is-bad { color: #b91c1c; }
+.dark .calm-tag { color: #5eead4; }
+.dark .calm-tag.is-bad { color: #fca5a5; }
+.calm-icon { flex: none; width: 40px; height: 44px; border: 0; border-radius: 10px; background: none; color: var(--calm-text); font-size: 1.125rem; cursor: pointer; }
+.calm-icon:hover { background: var(--calm-soft); }
+.calm-icon:disabled { opacity: .3; cursor: default; }
+.calm-empty { padding: 20px 8px; text-align: center; color: var(--calm-text); }
+.calm-empty .calm-btn { margin-top: 12px; }
+#calm-section .calm-hint { margin-top: 14px; font-size: 0.9375rem; line-height: 1.7; color: var(--calm-text); }
+/* 歌單欄位窄的時候（手機、平板橫放），按鈕移到歌名下面，歌名才看得完整 */
+@media (max-width: 480px), (min-width: 1024px) and (max-width: 1439px) {
+    .calm-item { flex-wrap: wrap; justify-content: flex-end; }
+    .calm-pick { flex-basis: 100%; }
+}
+@media (max-width: 480px) {
+    .calm-play { flex: 1; }
+    .calm-volume { flex-basis: 100%; max-width: none; }
+}
+
+/* 全螢幕靜心：影片在上，時間與引導語在下 */
+.calm-stage.calm-fs { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 2147483000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; padding: 2vh 2vw; box-sizing: border-box; background: linear-gradient(160deg, #0f2b33, #14323a 55%, #1c3a3a); overflow: auto; }
+.calm-fs .calm-frame { flex: none; width: min(96vw, calc((77vh - 60px) * 16 / 9)); height: calc(min(96vw, calc((77vh - 60px) * 16 / 9)) * 9 / 16); padding-top: 0; }
+.calm-fs .calm-page { display: none; }
+.calm-fs .calm-below { flex: none; width: min(94vw, 1100px); margin: 0; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 1.2vh; text-align: center; }
+.calm-fs .calm-now { display: none; }
+.calm-fs .calm-time { grid-row: auto; grid-column: 1; color: #fff; font-size: clamp(2.25rem, 7vh, 5rem); }
+.calm-fs .calm-guide { display: block; color: #ccfbf1; font-size: clamp(1.375rem, 4.4vh, 3rem); font-weight: 700; line-height: 1.4; }
+.calm-fs .calm-controls { width: 100%; justify-content: center; }
+.calm-fs .calm-volume { flex: 0 1 220px; color: #e2e8f0; }
+.calm-fs #calmExit { display: inline-block; }
+
+/* 右下角小播放器：整個區塊變成一張小卡，播放器不搬家，音樂才不會斷 */
+.calm-float-only { display: none; }
+#calm-section.calm-float { display: block; position: fixed; top: auto; right: 16px; bottom: 84px; left: auto; z-index: 1100; box-sizing: border-box; width: 372px; height: auto; margin: 0; padding: 8px; border: 0; border-radius: 16px; background: #0f2b33; box-shadow: 0 12px 32px rgba(0, 0, 0, .4); overflow: visible; }
+#calm-section.calm-float.calm-left { right: auto; left: 16px; }
+#calm-section.calm-float.calm-raise { z-index: 2147483001; }
+.calm-float .calm-page, .calm-float .calm-below { display: none; }
+.calm-float .calm-layout { display: block; }
+.calm-float .calm-frame { width: 356px; height: 200px; padding-top: 0; border-radius: 10px; }
+.calm-float .calm-float-only { display: block; }
+.calm-mini { padding: 8px 2px 0; }
+.calm-mini-title { color: #ccfbf1; font-size: 0.9375rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.calm-mini-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.calm-mini-row .calm-btn { min-height: 40px; min-width: 40px; padding: 0 10px; border-color: #2f5d63; background: #173a42; color: #e6fffb; font-size: 0.9375rem; }
+.calm-mini-row .calm-btn.calm-main { background: #0f766e; }
+.calm-mini-time { flex: 1; text-align: center; color: #fff; font-size: 1.0625rem; font-weight: 700; font-variant-numeric: tabular-nums; }

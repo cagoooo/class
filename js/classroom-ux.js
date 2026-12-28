@@ -6,7 +6,7 @@
             const name = window.ClassProfiles?.currentProfile()?.name || '預設班級';
             document.querySelectorAll('.section').forEach(section => {
                 const heading = section.querySelector('h2');
-                if (!heading) return;
+                if (!heading || section.id === 'calm-section') return;   // 靜心歌單跟著老師，不分班級
                 let badge = section.querySelector('.class-context');
                 if (!badge) {
                     badge = document.createElement('p');
