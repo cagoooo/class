@@ -42,6 +42,7 @@ jobs:
           node scripts/test-student-homework-report.cjs
           node scripts/test-timer-bgm.cjs
           node scripts/test-calm-music.cjs
+          node scripts/test-brand-home.cjs
           node scripts/test-class-switch-catchup.cjs
           node scripts/test-pet-share.cjs
           node scripts/test-pet-notify.cjs

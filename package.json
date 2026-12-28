@@ -1,6 +1,6 @@
 {
   "name": "class-manager",
-  "version": "3.77.3",
+  "version": "3.78.0",
   "description": "班級小管家 - 免費線上班級加分系統、班級寵物、抽籤分組、計時鬧鈴與聯絡簿 PWA",
   "scripts": {
     "update-sw": "node scripts/update-sw-version.js",

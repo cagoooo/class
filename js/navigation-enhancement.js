@@ -27,6 +27,9 @@
             // 先調用原始函數
             originalShowSection(sectionName);
 
+            // 按左上角回主頁（classnew.html 的 goHome）時要停在最上面的功能選單
+            if (window.__goingHome) return;
+
             // 獲取目標區塊
             const targetSection = document.getElementById(sectionName + '-section');
             if (!targetSection) return;
