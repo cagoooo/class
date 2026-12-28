@@ -21,7 +21,7 @@
         { videoId: '2tduPwBo9uk', list: '', title: '巴哈鋼琴選集' }
     ];
     const GUIDES = ['閉上眼睛，慢慢呼吸', '肩膀放鬆，手輕輕放在腿上', '慢慢吸氣，再慢慢吐氣', '聽聽看，音樂裡有哪些聲音', '心裡想一件今天開心的事'];
-    const DONE_TEXT = '靜心時間結束，慢慢張開眼睛';
+    const DONE_TEXT = '靜心時間結束，慢慢張開眼睛', ENDING_TEXT = '音樂快停了，準備張開眼睛';
 
     // ───────────── 純邏輯（scripts/test-calm-music.cjs 會測） ─────────────
     const idOf = item => (item.list ? 'l:' + item.list : 'v:' + item.videoId);
@@ -329,7 +329,7 @@
         quietly(() => player.setVolume(fadeFrom));
     }
     function tick() {
-        const now = Date.now(), dt = Math.min(65000, now - lastTick);   // 電腦睡眠喚醒後不會一次把時間跳完
+        const now = Date.now(), dt = Math.max(0, Math.min(65000, now - lastTick));   // 電腦睡眠喚醒後不會一次把時間跳完；系統時間被往回校正也不會多出時間
         lastTick = now;
         if (ytState === 1 && session && !session.done) {
             session.left -= dt;
@@ -490,7 +490,7 @@
     }
 
     // ───────────── 畫面 ─────────────
-    let built = false;
+    let built = false, volumeLocked = false;
     const $ = id => document.getElementById(id);
     function el(tag, className, text) {
         const node = document.createElement(tag);
@@ -539,8 +539,9 @@
                             <button type="button" id="calmPrev" class="calm-btn" aria-label="上一首" title="上一首">⏮</button>
                             <button type="button" id="calmToggle" class="calm-btn calm-main calm-play"></button>
                             <button type="button" id="calmNext" class="calm-btn" aria-label="下一首" title="下一首">⏭</button>
-                            <label class="calm-volume"><span aria-hidden="true">🔊</span><span class="calm-sr">音量</span>
+                            <label id="calmVolumeRow" class="calm-volume"><span aria-hidden="true">🔊</span><span class="calm-sr">音量</span>
                                 <input type="range" id="calmVolume" min="0" max="100" step="5"><output id="calmVolumeText"></output></label>
+                            <p id="calmVolumeNote" class="calm-volume-note" hidden>🔊 音量請按機身側邊的音量鍵</p>
                             <button type="button" id="calmExit" class="calm-btn">離開全螢幕</button>
                         </div>
                     </div>
@@ -559,7 +560,7 @@
                     <div id="calmStatus" class="calm-status" role="status" aria-live="polite"><span id="calmStatusText"></span><button type="button" id="calmStatusAction" class="calm-link" hidden></button></div>
                     <ol id="calmList" class="calm-list"></ol>
                     <div id="calmEmpty" class="calm-empty" hidden><p>歌單是空的，貼上網址加入第一首，或放回預設歌曲</p><button type="button" id="calmRestore" class="calm-btn">放回預設歌曲</button></div>
-                    <p class="calm-hint">時間到會慢慢變小聲再停，下次從停的地方接著播 ・ 切到其他功能時，電腦會縮到角落繼續播，手機會先暫停 ・ YouTube 可能插播廣告，建議先播一下，沒廣告再請學生閉眼 ・ 登入 Google 後，歌單換電腦也在</p>
+                    <p class="calm-hint"><span id="calmFadeHint">時間到會慢慢變小聲再停</span>，下次從停的地方接著播 ・ 切到其他功能時，電腦會縮到角落繼續播，手機會先暫停 ・ YouTube 可能插播廣告，建議先播一下，沒廣告再請學生閉眼 ・ 登入 Google 後，歌單換電腦也在</p>
                 </div>
             </div>`;
         const on = (id, fn) => $(id).addEventListener('click', fn);
@@ -576,6 +577,13 @@
         const volume = $('calmVolume');
         volume.value = state.volume; $('calmVolumeText').textContent = state.volume;
         volume.addEventListener('input', () => setVolume(Number(volume.value)));
+        // iPhone／iPad 不讓網頁調音量：收起沒作用的滑桿，淡出也改用文字提醒
+        Promise.resolve(window.TimerBgm?.volumeLocked?.()).then(locked => {
+            if (!locked) return;
+            volumeLocked = true;
+            $('calmVolumeRow').hidden = true; $('calmVolumeNote').hidden = false;
+            $('calmFadeHint').textContent = '時間到音樂會直接停（iPhone、iPad 不讓網頁調音量），全螢幕靜心會在最後 10 秒先用文字提醒';
+        });
         render();
     }
     function render() {
@@ -631,7 +639,8 @@
         const text = done ? '0:00' : left === Infinity ? '' : clock(left);
         $('calmTime').textContent = text; $('calmTime').hidden = !text;
         $('calmMiniTime').textContent = text;
-        $('calmGuide').textContent = done ? DONE_TEXT : GUIDES[Math.floor(Date.now() / 20000) % GUIDES.length];
+        const ending = volumeLocked && !!session && isPlaying() && left <= FADE_MS;
+        $('calmGuide').textContent = done ? DONE_TEXT : ending ? ENDING_TEXT : GUIDES[Math.floor(Date.now() / 20000) % GUIDES.length];
     }
 
     // ───────────── 對外 ─────────────

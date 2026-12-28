@@ -16,7 +16,7 @@ function fakeFirebase(uid, cloud, signedIn = true) {
     return state;
 }
 
-function makeEnv(saved, firebaseState) {
+function makeEnv(saved, firebaseState, volumeLocked) {
     const store = new Map(saved ? [['timerBgmSettings', JSON.stringify(saved)]] : []);
     const listeners = {}, intervals = [];
     class El {
@@ -54,7 +54,12 @@ function makeEnv(saved, firebaseState) {
         document: {
             readyState: 'complete', head: new El('head'),
             getElementById: id => byId.get(id) || null,
-            createElement: tag => new El(tag),
+            createElement: tag => {
+                const e = new El(tag);
+                // iPhone／iPad：設了音量看似成功，下一刻就彈回 1（WebKit HTMLMediaElement::setVolume）
+                if (tag === 'video' && volumeLocked) { let v = 1; Object.defineProperty(e, 'volume', { get: () => v, set: n => { v = n; setTimeout(() => { v = 1; }, 0); } }); }
+                return e;
+            },
             addEventListener() {}
         },
         MutationObserver: class { observe() {} },
@@ -305,6 +310,19 @@ async function test(name, fn) { await fn(); console.log('PASS', name); passed++;
         const doc = cloud.get(PATH);
         assert.equal(doc.url, Y); assert.equal(doc.updatedAt, 5000);
         assert.deepEqual(doc.recent, [{ url: X, title: '測試音樂' }]);
+    });
+
+    await test('iPhone／iPad 不能由網頁調音量：滑桿收起來，改提示按機身音量鍵；電腦照舊', async () => {
+        const wait = () => new Promise(r => setTimeout(r, 160));
+        const phone = makeEnv(null, null, true), pc = makeEnv(null, null, false);
+        assert.equal(await phone.ctx.TimerBgm.volumeLocked(), true);
+        assert.equal(await pc.ctx.TimerBgm.volumeLocked(), false);
+        await wait();
+        assert.equal(phone.byId.get('timerBgmVolume').hidden, true);
+        assert.equal(phone.byId.get('timerBgmVolumeNote').hidden, false);
+        assert.doesNotMatch(phone.byId.get('timerBgmFadeHint').textContent, /變小聲再?，?時間到就停/);
+        assert.match(phone.byId.get('timerBgmFadeHint').textContent, /直接停/);
+        assert.notEqual(pc.byId.get('timerBgmVolume').hidden, true);
     });
 
     console.log(`${passed} timer bgm checks passed`);

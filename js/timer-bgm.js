@@ -314,6 +314,22 @@
         const now = Date.now();
         if (now - lastClearance > 2000) { lastClearance = now; box.style.bottom = cornerClearance(box) + 'px'; }
     }
+
+    let volumeLockCheck = null;
+    /**
+     * iPhone／iPad 的音量只歸機身按鍵管，網頁（含 YouTube 播放器）怎麼設都沒用。
+     * 設了之後要等一下再讀：WebKit 會先假裝成功，下一刻才彈回原值，當下讀會以為可以調。
+     */
+    function volumeLocked() {
+        if (!volumeLockCheck) volumeLockCheck = new Promise(resolve => {
+            try {
+                const probe = document.createElement('video');
+                probe.volume = 0.4;
+                setTimeout(() => resolve(Math.abs(probe.volume - 0.4) > 0.01), 100);
+            } catch { resolve(false); }
+        });
+        return volumeLockCheck;
+    }
     let lastClearance = 0;
     /**
      * 右下角原本就有「一鍵更新」、雲端同步等浮動按鈕（2026-11-18 老師回報疊在一起）。
@@ -425,14 +441,15 @@
                 <button type="button" id="timerBgmClear" title="不使用背景音樂" aria-label="清除背景音樂">✕</button>
             </div>
             <div class="timer-bgm-row timer-bgm-controls">
-                <label for="timerBgmVolume">🔊 音量</label>
+                <label for="timerBgmVolume" id="timerBgmVolumeLabel">🔊 音量</label>
                 <input type="range" id="timerBgmVolume" min="0" max="100" step="5">
                 <output id="timerBgmVolumeText" for="timerBgmVolume"></output>
+                <span id="timerBgmVolumeNote" class="timer-bgm-volume-note" hidden>🔊 音量請按機身側邊的音量鍵</span>
                 <button type="button" id="timerBgmPreview">▶ 試聽</button>
             </div>
             <div id="timerBgmRecent" class="timer-bgm-recent" hidden></div>
             <p id="timerBgmStatus" class="timer-bgm-status" role="status" aria-live="polite"></p>
-            <p class="timer-bgm-hint">按「開始」播放、「停止」暫停，倒數最後 5 秒慢慢變小聲，時間到就停；單一影片播完會從頭再放。登入 Google 後，網址與開關會跟著帳號存到雲端，換電腦登入就在（音量依各台電腦自己調）。</p>`;
+            <p class="timer-bgm-hint">按「開始」播放、「停止」暫停，<span id="timerBgmFadeHint">倒數最後 5 秒慢慢變小聲，時間到就停</span>；單一影片播完會從頭再放。登入 Google 後，網址與開關會跟著帳號存到雲端，換電腦登入就在（音量依各台電腦自己調）。</p>`;
         anchor.insertAdjacentElement('afterend', card);
 
         const display = document.getElementById('timerProgress')?.parentElement;
@@ -457,6 +474,12 @@
         volume.addEventListener('input', () => {
             settings.volume = Number(volume.value); volumeText.textContent = settings.volume; save();
             try { if (ready) player.setVolume(settings.volume); } catch { /* 忽略 */ }
+        });
+        volumeLocked().then(locked => {
+            if (!locked) return;
+            for (const id of ['timerBgmVolumeLabel', 'timerBgmVolume', 'timerBgmVolumeText']) card.querySelector('#' + id).hidden = true;
+            card.querySelector('#timerBgmVolumeNote').hidden = false;
+            card.querySelector('#timerBgmFadeHint').textContent = '時間到音樂會直接停（iPhone、iPad 不讓網頁調音量）';
         });
         card.querySelector('#timerBgmPreview').addEventListener('click', async () => {
             if (playing) { pause(); return; }
@@ -496,6 +519,7 @@
             .timer-bgm-row button:disabled { opacity:.45; cursor:not-allowed; }
             #timerBgmClear { background:#e5e7eb; color:#374151; padding:0 10px; }
             .timer-bgm-controls label { font-size:13px; color:#475569; white-space:nowrap; }
+            .timer-bgm-volume-note { flex:1; min-width:0; font-size:13px; color:#475569; }
             .timer-bgm-controls input[type=range] { flex:1; min-width:0; accent-color:#ef4444; }
             .timer-bgm-controls output { width:2.2em; text-align:right; font-size:13px; color:#475569; }
             #timerBgmPreview { background:#f97316; }
@@ -516,7 +540,7 @@
             .timer-bgm-floating .timer-bgm-player-frame { max-width:none; }
             .dark .timer-bgm-card { background:#2a1d1a; border-color:#7c2d12; }
             .dark .timer-bgm-head h4, .dark .timer-bgm-title { color:#fdba74; }
-            .dark .timer-bgm-switch, .dark .timer-bgm-controls label, .dark .timer-bgm-controls output, .dark .timer-bgm-hint { color:#cbd5e1; }
+            .dark .timer-bgm-switch, .dark .timer-bgm-controls label, .dark .timer-bgm-volume-note, .dark .timer-bgm-controls output, .dark .timer-bgm-hint { color:#cbd5e1; }
             .dark .timer-bgm-row input[type=url] { background:#1f2937; color:#f9fafb; border-color:#4b5563; }
             .dark .timer-bgm-chip { background:#1f2937; color:#fdba74; border-color:#9a3412; }
             .dark .timer-bgm-status { color:#6ee7b7; }
@@ -534,5 +558,5 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 
-    window.TimerBgm = { parseYouTube, cornerClearance, syncNow: () => pull(true), flush: async () => { if (!pushTimer) return false; const f = pushFull; pushFull = false; return pushNow(f); } };
+    window.TimerBgm = { parseYouTube, cornerClearance, volumeLocked, syncNow: () => pull(true), flush: async () => { if (!pushTimer) return false; const f = pushFull; pushFull = false; return pushNow(f); } };
 })();

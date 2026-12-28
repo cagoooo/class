@@ -33,6 +33,7 @@
 .calm-play { min-width: 9em; }
 .calm-volume { flex: 1 1 180px; max-width: 380px; display: flex; align-items: center; gap: 8px; color: var(--calm-text); font-size: 1rem; }
 .calm-volume input { flex: 1; min-width: 80px; min-height: 32px; accent-color: var(--calm); }
+.calm-volume-note { flex: 1 1 100%; color: var(--calm-text); font-size: 1rem; line-height: 1.5; }
 .calm-volume output { width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; }
 .calm-minutes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; color: var(--calm-text); font-size: clamp(0.9375rem, 1.1vw, 1.125rem); }
 
@@ -79,9 +80,10 @@
 .calm-fs .calm-below { flex: none; width: min(94vw, 1100px); margin: 0; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 1.2vh; text-align: center; }
 .calm-fs .calm-now { display: none; }
 .calm-fs .calm-time { grid-row: auto; grid-column: 1; color: #fff; font-size: clamp(2.25rem, 7vh, 5rem); }
-.calm-fs .calm-guide { display: block; color: #ccfbf1; font-size: clamp(1.375rem, 4.4vh, 3rem); font-weight: 700; line-height: 1.4; }
+.calm-fs .calm-guide { display: block; color: #ccfbf1; font-size: clamp(1.25rem, min(4.4vh, 7vw), 3rem); font-weight: 700; line-height: 1.4; text-wrap: balance; }
 .calm-fs .calm-controls { width: 100%; justify-content: center; }
 .calm-fs .calm-volume { flex: 0 1 220px; color: #e2e8f0; }
+.calm-fs .calm-volume-note { flex: 0 1 auto; color: #e2e8f0; }
 .calm-fs #calmExit { display: inline-block; }
 
 /* 右下角小播放器：整個區塊變成一張小卡，播放器不搬家，音樂才不會斷 */

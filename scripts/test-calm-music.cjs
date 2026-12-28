@@ -18,7 +18,7 @@ function fakeFirebase(uid, cloud, signedIn = true) {
     return st;
 }
 
-function makeEnv({ saved, firebase, wide = true, oembed, broken = [], popover = true } = {}) {
+function makeEnv({ saved, firebase, wide = true, oembed, broken = [], popover = true, volumeLocked = false } = {}) {
     const store = new Map(saved === undefined ? [] : [[KEY, typeof saved === 'string' ? saved : JSON.stringify(saved)]]);
     const byId = new Map(), winL = {}, docL = {}, intervals = new Map(), calls = [], toasts = [];
     let clock = 1000000, nextInterval = 1, mediaListener = null;
@@ -81,7 +81,7 @@ function makeEnv({ saved, firebase, wide = true, oembed, broken = [], popover = 
     vm.createContext(ctx);
     // 網址解析與計時器共用，直接拿正本
     const parse = fs.readFileSync('js/timer-bgm.js', 'utf8').match(/function parseYouTube\(input\) \{[\s\S]*?\n {4}\}/)[0];
-    vm.runInContext(`window.TimerBgm = { parseYouTube: ${parse} };`, ctx);
+    vm.runInContext(`window.TimerBgm = { parseYouTube: ${parse}, volumeLocked: async () => ${volumeLocked} };`, ctx);
     vm.runInContext(fs.readFileSync('js/calm-music.js', 'utf8'), ctx);
     const env = {
         ctx, store, calls, toasts, byId, document, CM: ctx.CalmMusic,
@@ -374,6 +374,21 @@ async function test(name, fn) { await fn(); console.log('PASS', name); passed++;
         env.player().emit(1);
         assert.equal(tag(), '▶ 播放中');
         assert.doesNotMatch(env.byId.get('calmNow').textContent, /載入中/);
+    });
+
+    await test('iPhone／iPad 不能由網頁調音量：收起滑桿、說明改按音量鍵，最後 10 秒用文字提醒', async () => {
+        const phone = makeEnv({ saved: state({ minutes: 3 }), volumeLocked: true }); await phone.enter();
+        assert.equal(phone.byId.get('calmVolumeRow').hidden, true);
+        assert.equal(phone.byId.get('calmVolumeNote').hidden, false);
+        assert.match(phone.byId.get('calmFadeHint').textContent, /直接停/);
+        phone.press('calmToggle'); await phone.settle();
+        phone.pass(165000); assert.doesNotMatch(phone.byId.get('calmGuide').textContent, /快停了/);
+        phone.pass(7000); assert.match(phone.byId.get('calmGuide').textContent, /快停了/);
+        phone.pass(9000); assert.match(phone.byId.get('calmGuide').textContent, /靜心時間結束/);
+        const pc = makeEnv({ saved: state({ minutes: 3 }) }); await pc.enter();
+        assert.notEqual(pc.byId.get('calmVolumeRow').hidden, true);
+        pc.press('calmToggle'); await pc.settle(); pc.pass(172000);
+        assert.doesNotMatch(pc.byId.get('calmGuide').textContent, /快停了/);
     });
 
     await test('主頁面與各模組都接好線', async () => {
