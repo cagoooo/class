@@ -247,10 +247,10 @@
         const i = nextIndex(state.items.map(idOf), indexOf(state.current), direction, id => bad.has(id));
         if (i >= 0) playItem(state.items[i]);
     }
-    /** 瀏覽器擋自動播放（常見於 iPad）時，請老師直接按影片。 */
+    /** 8 秒還沒出聲：多半是 YouTube 在播廣告（狀態停在 -1，和被擋分不出來），也可能是瀏覽器擋自動播放（常見於 iPad）。 */
     function watchBlocked() {
         clearTimeout(blockedTimer);
-        blockedTimer = setTimeout(() => { if (wanted && !isPlaying()) setStatus('YouTube 還在載入，若裝了擋廣告的外掛，常會先黑畫面幾秒；等不到就直接按影片中間的播放鍵'); }, 8000);
+        blockedTimer = setTimeout(() => { if (wanted && !isPlaying()) setStatus('可能正在播廣告，播完音樂就會開始；如果畫面一直是黑的，請直接按影片中間的播放鍵（擋廣告的外掛也會讓畫面先黑幾秒）'); }, 8000);
     }
     function playlistSpot() {
         const list = quietly(() => player.getPlaylist()) || [], i = quietly(() => player.getPlaylistIndex());

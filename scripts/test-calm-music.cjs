@@ -60,8 +60,13 @@ function makeEnv({ saved, firebase, wide = true, oembed, broken = [], popover = 
         addEventListener: (t, fn) => { (docL[t] = docL[t] || []).push(fn); }
     };
     class FakeDate extends Date { static now() { return clock; } }
+    // 5 秒以上的計時器不真的等，由 fireSlow() 觸發
+    const slow = new Map(); let slowId = 0;
+    const later = (fn, ms, ...rest) => { if (!(ms >= 5000)) return setTimeout(fn, ms, ...rest); const id = 'slow' + (++slowId); slow.set(id, fn); return id; };
+    const cancel = id => { if (!slow.delete(id)) clearTimeout(id); };
     const ctx = {
-        console: { ...console, warn() {} }, setTimeout, clearTimeout, URL, JSON, Math, Number, Promise, Date: FakeDate, Error, Map, Set,
+        setTimeout: later, clearTimeout: cancel,
+        console: { ...console, warn() {} }, URL, JSON, Math, Number, Promise, Date: FakeDate, Error, Map, Set,
         encodeURIComponent, location: { origin: 'https://example.test' }, document, innerWidth: wide ? 1280 : 390, innerHeight: 800,
         localStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) },
         matchMedia: () => ({ get matches() { return wide; }, addEventListener: (_, fn) => { mediaListener = fn; } }),
@@ -90,6 +95,7 @@ function makeEnv({ saved, firebase, wide = true, oembed, broken = [], popover = 
         saved: () => JSON.parse(store.get(KEY)),
         ids: () => env.saved().items.map(i => (i.list ? 'l:' + i.list : 'v:' + i.videoId)),
         settle: () => new Promise(r => setTimeout(r, 8)),
+        fireSlow: () => { const due = [...slow.values()]; slow.clear(); due.forEach(f => f()); },
         // 時間往前走：每半秒跑一次畫面更新
         pass: ms => { for (let t = 0; t < ms; t += 500) { clock += 500; if (player && player.state === 1) player.time += 0.5; [...intervals.values()].forEach(f => f()); } },
         enter: async () => { byId.get('calm-section').classList.remove('hidden'); env.CM.enter(); await env.settle(); },
@@ -374,6 +380,18 @@ async function test(name, fn) { await fn(); console.log('PASS', name); passed++;
         env.player().emit(1);
         assert.equal(tag(), '▶ 播放中');
         assert.doesNotMatch(env.byId.get('calmNow').textContent, /載入中/);
+    });
+
+    await test('先播廣告時 8 秒後說明「可能正在播廣告」，音樂真的開始就收起來', async () => {
+        const env = makeEnv({ saved: state() }); await env.enter();
+        env.press('calmToggle'); await env.settle();
+        env.player().emit(3); env.player().emit(-1);          // 正式網域實測：播廣告時停在 -1，廣告完才變 1
+        assert.equal(env.status(), '');
+        env.fireSlow();
+        assert.match(env.status(), /^可能正在播廣告，播完音樂就會開始/);
+        assert.match(env.status(), /黑的.*播放鍵/, '也要顧到不是廣告、真的卡住的情況');
+        env.player().emit(1);
+        assert.equal(env.status(), '');
     });
 
     await test('iPhone／iPad 不能由網頁調音量：收起滑桿、說明改按音量鍵，最後 10 秒用文字提醒', async () => {
