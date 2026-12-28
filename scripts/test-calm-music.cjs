@@ -361,6 +361,21 @@ async function test(name, fn) { await fn(); console.log('PASS', name); passed++;
         assert.equal(cloud.get(PATH).minutes, 15); assert.equal(env.saved().updatedAt, env.saved().base);
     });
 
+    await test('換歌還在載入時寫「載入中」，倒數不走；真的播了才寫「播放中」', async () => {
+        const env = makeEnv({ saved: state() }); await env.enter();
+        env.press('calmToggle'); await env.settle();
+        const before = env.byId.get('calmTime').textContent;
+        env.player().emit(3);                                 // YouTube 還在緩衝（黑畫面）
+        const tag = () => env.row(0).find(e => /^(▶ 播放中|⏳ 載入中)$/.test(e.textContent)).textContent;
+        assert.equal(tag(), '⏳ 載入中');
+        assert.match(env.byId.get('calmNow').textContent, /載入中.*歌 A/);
+        env.pass(5000);
+        assert.equal(env.byId.get('calmTime').textContent, before, '還沒出聲就不能扣時間');
+        env.player().emit(1);
+        assert.equal(tag(), '▶ 播放中');
+        assert.doesNotMatch(env.byId.get('calmNow').textContent, /載入中/);
+    });
+
     await test('主頁面與各模組都接好線', async () => {
         const read = f => fs.readFileSync(f, 'utf8'), html = read('classnew.html');
         assert.match(html, /onclick="showSection\('calm'\)"/); assert.match(html, /id="calm-section" class="section [^"]*hidden/);

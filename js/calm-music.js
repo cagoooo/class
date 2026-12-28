@@ -250,7 +250,7 @@
     /** 瀏覽器擋自動播放（常見於 iPad）時，請老師直接按影片。 */
     function watchBlocked() {
         clearTimeout(blockedTimer);
-        blockedTimer = setTimeout(() => { if (wanted && !isPlaying()) setStatus('還沒開始播的話，請直接按影片中間的播放鍵'); }, 8000);
+        blockedTimer = setTimeout(() => { if (wanted && !isPlaying()) setStatus('YouTube 還在載入，若裝了擋廣告的外掛，常會先黑畫面幾秒；等不到就直接按影片中間的播放鍵'); }, 8000);
     }
     function playlistSpot() {
         const list = quietly(() => player.getPlaylist()) || [], i = quietly(() => player.getPlaylistIndex());
@@ -581,16 +581,17 @@
     function render() {
         if (!built) return;
         const active = wanted || isPlaying(), item = currentItem(), title = item ? item.title || 'YouTube 影片' : '';
+        const loading = wanted && ytState !== 1;     // 已經按了播放，YouTube 還沒真的出聲（畫面會是黑的）
         $('calmToggle').textContent = active ? '⏸ 暫停' : '▶ 開始靜心';
         $('calmMiniToggle').textContent = active ? '⏸' : '▶';
         $('calmMiniToggle').setAttribute('aria-label', active ? '暫停' : '繼續播放');
-        $('calmNow').textContent = title ? '🎵 ' + title : '';
-        $('calmMiniTitle').textContent = title ? '🎧 ' + title : '🎧 靜心音樂';
+        $('calmNow').textContent = title ? (loading ? '⏳ 載入中：' : '🎵 ') + title : '';
+        $('calmMiniTitle').textContent = title ? (loading ? '⏳ 載入中：' : '🎧 ') + title : '🎧 靜心音樂';
         MINUTES.forEach(m => { const b = $('calmMin' + m), sel = m === state.minutes; b.classList.toggle('is-on', sel); b.setAttribute('aria-pressed', String(sel)); });
         $('calmEmpty').hidden = state.items.length > 0;
-        renderList(active); renderTime();
+        renderList(active, loading); renderTime();
     }
-    function renderList(active) {
+    function renderList(active, loading) {
         const list = $('calmList'), focused = document.activeElement && document.activeElement.dataset, key = focused && focused.act ? focused.act + focused.id : '';
         let refocus = null;
         const button = (act, id, text, label, fn) => {
@@ -615,7 +616,7 @@
             const text = el('span', 'calm-pick-text');
             text.append(el('span', 'calm-name', name));
             if (bad.has(id)) text.append(el('span', 'calm-tag is-bad', `⚠️ 不能播：${bad.get(id)}`));
-            else if (id === currentId) text.append(el('span', 'calm-tag', active ? '▶ 播放中' : '準備播放'));
+            else if (id === currentId) text.append(el('span', 'calm-tag', loading ? '⏳ 載入中' : active ? '▶ 播放中' : '準備播放'));
             play.append(text);
             const up = button('up', id, '↑', `把 ${name} 往上移`, () => move(id, -1)), down = button('down', id, '↓', `把 ${name} 往下移`, () => move(id, 1));
             up.disabled = i === 0; down.disabled = i === state.items.length - 1;
