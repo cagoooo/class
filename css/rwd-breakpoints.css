@@ -364,3 +364,13 @@
         min-height: 44px;
     }
 }
+
+/* ===== 網路慢時的載入提示：超過 1 秒才顯示，一般網路看不到 ===== */
+.boot-note { grid-column: 1 / -1; margin: 0; padding: 1rem; text-align: center; font-weight: 600; color: #475569; opacity: 0; animation: bootShow .2s 1s forwards; }
+.dark .boot-note { color: #cbd5e1; }
+.is-booting #app-header::after { content: ''; position: absolute; left: 0; right: 0; bottom: -4px; height: 4px; opacity: 0; pointer-events: none;
+    background: linear-gradient(90deg, transparent, #fde047, transparent) no-repeat 0 0 / 40% 100%; animation: bootShow .2s 1s forwards, bootMove 1.2s linear infinite; }
+@keyframes bootShow { to { opacity: 1; } }
+@keyframes bootMove { from { background-position: -70% 0; } to { background-position: 170% 0; } }
+@media (prefers-reduced-motion: reduce) { .is-booting #app-header::after { animation: bootShow .2s 1s forwards; background: #fde047; } }
+@media print { .is-booting #app-header::after { display: none; } }   /* 這時標題列不固定，亮線沒有依附的位置 */

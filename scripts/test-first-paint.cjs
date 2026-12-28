@@ -42,6 +42,11 @@ test('執行時才拼出來的樣式名都有列進清單，也真的在樣式�
     }
     assert.ok(found.length >= 3);
 });
+test('網路慢、名單還沒畫好時要說明正在載入，不可以是空白', () => {
+    assert.match(html, /<div id="studentsList"[^>]*>[\s\S]{0,200}<p class="boot-note">[^<]*載入中/);
+    assert.match(head, /classList\.add\('is-booting'\)[\s\S]{0,120}DOMContentLoaded[\s\S]{0,80}classList\.remove\('is-booting'\)/);
+    assert.match(read('css/rwd-breakpoints.css'), /\.is-booting #app-header::after/);
+});
 test('部署前會重新產生一次比對', () => {
     assert.match(read('.github/workflows/deploy.yml'), /node scripts\/build-tailwind\.cjs --check/);
 });
